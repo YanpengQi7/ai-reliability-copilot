@@ -3,6 +3,10 @@
 > An open-source, evidence-first copilot for investigating production incidents and coordinating response.
 
 [![CI](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/YanpengQi7/ai-reliability-copilot?style=social)](https://github.com/YanpengQi7/ai-reliability-copilot/stargazers)
+
+Paste an alert. A read-only agent pulls metrics, logs, deploys and runbooks, then returns a cited diagnosis, a severity call, mitigations with rollback plans, and a postmortem draft. Every claim links to its evidence, and every prompt change is measured with repeated, blinded evals instead of vibes.
 
 **[Try the live demo](https://ai-reliability-copilot.vercel.app)** · **[Get started locally](#quick-start)** · **[Contribute](./CONTRIBUTING.md)** · **[Security](./SECURITY.md)** · **[Usage guide (中文)](./USAGE.md)**
 
@@ -293,4 +297,4 @@ and send it as a Bearer token to retrieve detailed dependency diagnostics.
 
 ## License
 
-MIT
+[MIT](./LICENSE)
