@@ -1,0 +1,158 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dispatchTool, type DispatchContext } from "../agent/tools";
+import { loadTelemetryConfig, TelemetryFileSchema, type TelemetryConfig } from "./config";
+import { LiveTelemetryAdapter } from "./liveAdapter";
+import { redactTelemetry } from "./redact";
+
+vi.mock("../kb", () => ({ retrieveContext: vi.fn(async () => ({ mode: "none", chunks: [] })) }));
+
+const at = "2026-12-01T12:00:00.000Z", atNs = BigInt(Date.parse(at)) * BigInt(1_000_000);
+const config: TelemetryConfig = {
+  ...TelemetryFileSchema.parse({
+    metrics: [
+      { name: "error_ratio", unit: "%", window: "5m", query: 'errors{service="$service"}' },
+      { name: "latency_p99", description: "request duration", unit: "s", window: "5m", query: 'p99{service="$service"}' },
+    ],
+    logs: { selector: '{service_name="$service"}' },
+  }),
+  prometheus: { url: "http://prom.internal", authorization: "Bearer secret-token" },
+  loki: { url: "http://loki.internal" },
+};
+const vector = (...values: [Record<string, string>, string][]) => Response.json({ status: "success", data: { resultType: "vector", result: values.map(([metric, value]) => ({ metric, value: [1, value] })) } });
+const streams = (...values: [string, string][]) => Response.json({ status: "success", data: { resultType: "streams", result: [{ stream: {}, values }] } });
+const run = (tool: string, input: Record<string, unknown>, cfg = config, allowInternalKb = true) => {
+  const context: DispatchContext = { ctx: { raw_context: "" }, callCounts: {}, evidenceAt: at, adapter: new LiveTelemetryAdapter(cfg, { at, allowInternalKb }) };
+  return dispatchTool(1, tool, input, context);
+};
+const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+const params = (call: number) => new URL(fetchMock.mock.calls[call][0]).searchParams;
+
+beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); });
+afterEach(() => vi.unstubAllGlobals());
+
+describe("live Prometheus reads", () => {
+  it("returns a structured current value with its baseline at the fixed cutoff", async () => {
+    fetchMock.mockImplementation(async url => vector([{ pod: "a" }, new URL(url).searchParams.get("time") === String(Date.parse(at) / 1000) ? "12.5" : "0.4"]));
+    const step = await run("get_metrics", { service: "checkout", filter: "error" });
+    expect(step.status).toBe("ok");
+    expect(step.evidence).toHaveLength(1);
+    expect(step.evidence![0]).toMatchObject({ service: "checkout", observed_at: at, measurement: { metric: 'error_ratio{pod="a"}', value: 12.5, unit: "%", window: "5m" } });
+    expect(step.evidence![0].text).toContain("60m earlier: 0.4");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(params(0).get("query")).toBe('errors{service="checkout"}');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "GET", redirect: "error", headers: { authorization: "Bearer secret-token" } });
+  });
+  it("keeps a failed query and a missing metric visible next to successful ones", async () => {
+    fetchMock.mockImplementation(async url => url.includes("errors") ? new Response("private backend detail", { status: 422 }) : vector([{}, "2"]));
+    const failed = await run("get_metrics", { service: "checkout" });
+    expect(failed.status).toBe("ok");
+    expect(failed.observation).toContain("error_ratio: query failed");
+    expect(failed.observation).not.toContain("private backend detail");
+    fetchMock.mockImplementation(async url => url.includes("errors") ? vector() : vector([{}, "2"]));
+    expect((await run("get_metrics", { service: "checkout" })).observation).toContain("error_ratio: no samples");
+  });
+  it("rounds float noise identically in text and measurement", async () => {
+    fetchMock.mockImplementation(async () => vector([{}, "9.999999999999998"]));
+    const step = await run("get_metrics", { service: "checkout", filter: "error" });
+    expect(step.evidence![0].measurement!.value).toBe(10);
+    expect(step.evidence![0].text).toContain("error_ratio = 10 %");
+  });
+  it("never records NaN as a measurement", async () => {
+    fetchMock.mockImplementation(async () => vector([{}, "NaN"]));
+    const step = await run("get_metrics", { service: "checkout", filter: "error" });
+    expect(step.evidence![0].measurement).toBeUndefined();
+    expect(step.evidence![0].text).toContain("not a usable number");
+  });
+  it("reports total failure without leaking the URL or credentials", async () => {
+    fetchMock.mockRejectedValue(new TypeError("connect http://prom.internal Bearer secret-token"));
+    const step = await run("get_metrics", { service: "checkout" });
+    expect(step.status).toBe("error");
+    expect(step.observation).toContain("Prometheus could not be reached");
+    expect(step.observation).not.toMatch(/prom\.internal|secret-token/);
+  });
+  it.each(['x"} or up{a="', "a b", ".*", "$service"])("refuses unsafe service name %s before any request", async service => {
+    expect((await run("get_metrics", { service })).status).toBe("error");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("live Loki reads", () => {
+  it("groups similar lines and ranks a rare error above routine noise", async () => {
+    fetchMock.mockResolvedValue(streams(
+      [String(atNs - BigInt(1)), "GET /cart 200 in 12ms"], [String(atNs - BigInt(2)), "GET /cart 200 in 15ms"],
+      [String(atNs - BigInt(5)), "ERROR pool exhausted after 30s"],
+    ));
+    const step = await run("get_logs", { service: "checkout" });
+    expect(step.evidence).toHaveLength(2);
+    expect(step.evidence![0]).toMatchObject({ kind: "log", observed_at: "2026-12-01T11:59:59.999999995Z", text: "ERROR pool exhausted after 30s" });
+    expect(step.evidence![1].text).toContain("2 similar lines");
+  });
+  it("escapes the search text so it stays a literal", async () => {
+    fetchMock.mockResolvedValue(streams());
+    const step = await run("get_logs", { service: "checkout", query: 'a.b" |= "x' });
+    expect(step.status).toBe("empty");
+    expect(params(0).get("query")).toBe('{service_name="checkout"} |~ "(?i)a\\\\.b\\" \\\\|= \\"x"');
+    expect(params(0).get("end")).toBe(String(atNs));
+  });
+});
+
+describe("credential redaction", () => {
+  it.each([
+    "ERROR login failed password=hunter2secret user=a",
+    '{"level":"error","db_password":"hunter2secret","pool":80}',
+    "config api_key: hunter2secret, retries: 3",
+    "Authorization: Basic hunter2secret",
+    "Authorization: Bearer hunter2secret",
+    "dial postgres://app:hunter2secret@db:5432/orders failed",
+    "GET /callback?access_token=hunter2secret&state=1",
+  ])("removes the credential from: %s", line => {
+    expect(redactTelemetry(line)).not.toContain("hunter2secret");
+    expect(redactTelemetry(line)).toContain("[REDACTED");
+  });
+  it.each(["tokens=512 model=x", "GET http://api:8080/cart 200", "connection pool exhausted: active=80 max=80"])("keeps diagnostic text: %s", line => {
+    expect(redactTelemetry(line)).toBe(line);
+  });
+  it("applies to log evidence before it can reach a model", async () => {
+    fetchMock.mockResolvedValue(streams([String(atNs), "ERROR pool exhausted password=hunter2secret"]));
+    const step = await run("get_logs", { service: "checkout" });
+    expect(step.observation).toContain("pool exhausted password=[REDACTED]");
+    expect(JSON.stringify(step)).not.toContain("hunter2secret");
+  });
+});
+
+describe("unavailable sources", () => {
+  it("reports unconnected sources as failed checks, not empty results", async () => {
+    for (const [tool, input] of [["get_deploy_history", { service: "checkout" }], ["get_logs", { service: "checkout" }]] as const) {
+      const step = await run(tool, input, { ...config, loki: undefined });
+      expect(step.status).toBe("error");
+      expect(step.observation).toContain("is connected");
+    }
+  });
+  it("keeps the private knowledge base closed to unauthorized callers", async () => {
+    const step = await run("search_runbooks", { query: "pool" }, config, false);
+    expect(step.status).toBe("error");
+    expect(step.observation).toContain("unavailable for this caller");
+  });
+});
+
+describe("telemetry configuration", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "telemetry-")); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  const file = (value: unknown) => { const path = join(dir, "t.json"); writeFileSync(path, JSON.stringify(value)); return path; };
+
+  it("stays disabled without a source", () => expect(loadTelemetryConfig({ TELEMETRY_CONFIG: "missing.json" })).toBeNull());
+  it("accepts the published example", () => {
+    expect(loadTelemetryConfig({ PROMETHEUS_URL: "http://localhost:9090/", LOKI_URL: "http://localhost:3100", TELEMETRY_CONFIG: "telemetry.config.example.json" })?.prometheus?.url).toBe("http://localhost:9090");
+  });
+  it.each(["up", 'up{job=~"$service"}', 'up{job="$service"} or up{job=~"$service.*"}'])("rejects query that is not scoped to one service: %s", query => {
+    const path = file({ metrics: [{ name: "up", unit: "bool", window: "instant", query }] });
+    expect(() => loadTelemetryConfig({ PROMETHEUS_URL: "http://localhost:9090", TELEMETRY_CONFIG: path })).toThrow("exact label match");
+  });
+  it("rejects credentials embedded in a URL without echoing them", () => {
+    expect(() => loadTelemetryConfig({ PROMETHEUS_URL: "http://user:hunter2@localhost" })).toThrow(/^Put PROMETHEUS credentials in PROMETHEUS_AUTHORIZATION, not in the URL\.$/);
+  });
+});

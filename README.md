@@ -6,7 +6,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/YanpengQi7/ai-reliability-copilot?style=social)](https://github.com/YanpengQi7/ai-reliability-copilot/stargazers)
 
-Paste an alert. A read-only agent pulls metrics, logs, deploys and runbooks, then returns a cited diagnosis, a severity call, mitigations with rollback plans, and a postmortem draft. Every claim links to its evidence, and every prompt change is measured with repeated, blinded evals instead of vibes.
+Paste an alert. A read-only agent gathers evidence, then returns a cited diagnosis, a severity call, mitigations with rollback plans, and a postmortem draft. Factual claims must reference recorded evidence, and prompt changes are measured with repeated evals.
+
+**Where the evidence comes from:** sample scenarios and the public demo use built-in fixtures. Self-hosted deployments can [connect Prometheus and Loki](#connect-live-telemetry). Deploy history is not connected to a live source yet.
 
 **[Try the live demo](https://ai-reliability-copilot.vercel.app)** · **[Get started locally](#quick-start)** · **[Contribute](./CONTRIBUTING.md)** · **[Security](./SECURITY.md)** · **[Usage guide (中文)](./USAGE.md)**
 
@@ -90,6 +92,17 @@ On **Investigate**, inspect the evidence captured by the investigator with local
 Use **Copy investigation report**, **Download Markdown**, or **Download JSON** to keep the diagnosis, supporting and contradicting references, structured measurements and derivations, unresolved checks, planner decisions, read outcomes, usage, and presentation response together. Reports retain unknown severity and incomplete status, including investigations stopped by a budget or step cap. Exports always use the full run, regardless of evidence filters. The scenario and requested language are captured when the run starts; later selections do not relabel the report, and canceled responses cannot replace a newer result.
 
 Evidence bodies, tool inputs and observations, and planner query fields are excluded by default. An explicit opt-in includes them with supported credential patterns redacted. Narratives and source metadata may still contain incident details; review the report before sharing. Original source hashes are labeled as provenance because omitted or redacted content cannot be verified against the original hashes. Filtering and exports run in the browser without additional model calls, server writes, or automatic browser storage.
+
+## Connect live telemetry
+
+Custom investigations can read Prometheus metrics and Loki logs:
+
+1. Copy `telemetry.config.example.json` to `telemetry.config.json` and adapt the queries to your labels. The example uses OpenTelemetry HTTP metric names. Every query must select one service with an exact match such as `service_name="$service"`.
+2. In `.env.local`, set `TELEMETRY_CONFIG=telemetry.config.json` with `PROMETHEUS_URL`, `LOKI_URL`, or both.
+3. Check the connection without spending model tokens: `npm run telemetry:check -- --service checkout`
+4. Open **Investigate**, choose **Custom incident**, and enter the same service name.
+
+The model can only pick from the metrics you list and supply literal search text; it never writes PromQL or LogQL. Each metric is compared with an earlier baseline, similar log lines are grouped, and supported credential patterns are redacted before evidence reaches the model provider. Failed queries and unconnected sources are recorded in the trace. On hosted deployments, only callers with incident-data access can trigger live reads. Metric values and log excerpts are sent to your configured model provider, so confirm that is allowed for your data.
 
 ## Local evidence intake
 
@@ -175,7 +188,7 @@ Hosted production and preview deployments require `MCP_AUTH_TOKEN` unless the ow
 For on-call who live in the shell. Pipe any alert JSON or free-form note in, read the structured analysis out — no tab-switching, no copy-paste into a web form.
 
 ```bash
-npm i -g sre-copilot-cli       # or: cd cli && npm link
+(cd cli && npm link)           # from a clone of this repo; not published to npm yet
 
 pbpaste | sre analyze          # macOS — paste a Datadog/PagerDuty alert from clipboard
 sre analyze < alert.json       # pipe a file
@@ -284,6 +297,7 @@ and send it as a Bearer token to retrieve detailed dependency diagnostics.
 - **Distributed rate limiting is optional** (`src/lib/rateLimit.ts`) — configure Upstash REST credentials in production; without them the app deliberately falls back to per-instance memory counters and reports the capability as disabled in `/api/healthz`.
 - **Judge ≠ ground truth** — same model family judges the analyzer. I guessed "~10–20% optimistic bias"; then I measured it. `npm run evals:crossjudge` holds each analysis fixed and re-scores it with an independent vendor (Claude Sonnet 4.6). Result over 20 analyses: the same-family judge scores **+0.24 higher on overall** (4.48 vs 4.24, ~5% — the guess was an overestimate), worst on `actionability`/`completeness` (−0.40 each), zero bias on `safety` (90% exact agreement). Pearson r 0.59, 70% within ±0.5. So: the bias is real but ~5%, not 10–20%, and it's concentrated, not uniform. Mitigation remains periodic human review (see [EVALUATION.md](./EVALUATION.md)).
 - **Limited repeats** — the default eval batch uses 3 repeats per cell, but this is still too small for narrow confidence intervals.
+- **Live telemetry has no accuracy results yet** — the published evals use synthetic cases and fixtures. Deploy history has no live source.
 - **5 scenarios is narrow** — real production has long tails.
 
 ## Tech stack

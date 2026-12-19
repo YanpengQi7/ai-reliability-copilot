@@ -3,7 +3,7 @@
 Pipe any incident text — Datadog/PagerDuty/Sentry alert JSON, or free-form on-call notes — and read the structured 9-section analysis in your terminal.
 
 ```bash
-npm i -g sre-copilot-cli
+npm link   # run inside cli/ from a clone; not published to npm yet
 
 # macOS — paste an alert from clipboard, get analysis in your terminal
 pbpaste | sre analyze

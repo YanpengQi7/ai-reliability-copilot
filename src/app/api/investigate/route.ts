@@ -4,6 +4,8 @@ import { investigate } from "@/lib/agent/investigate";
 import { DiagnosisValidationError } from "@/lib/agent/diagnosisValidation";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
 import { requestHasIncidentDataAccess } from "@/lib/incidentAccess";
+import { loadTelemetryConfig, TelemetryConfigError } from "@/lib/telemetry/config";
+import { LiveTelemetryAdapter } from "@/lib/telemetry/liveAdapter";
 import { apiError } from "@/lib/http";
 import { INPUT_LIMITS, readJsonBody, redactSensitiveValue } from "@/lib/requestSafety";
 import { createRequestContext, safeErrorDetail } from "@/lib/observability";
@@ -56,10 +58,17 @@ export async function POST(req: NextRequest) {
   const deadline = createProviderDeadline(req.signal, INVESTIGATION_TIMEOUT_MS);
 
   try {
+    const allowInternalKb = requestHasIncidentDataAccess(req);
+    // Live telemetry is private data: only authorized callers investigating a
+    // named service may read it. Sample scenarios always use their fixtures.
+    const telemetry = allowInternalKb && !input.scenario_slug && input.service?.trim() ? loadTelemetryConfig() : null;
+    const alertAt = new Date().toISOString();
     const result = await investigate({
+      alertAt,
+      adapter: telemetry ? new LiveTelemetryAdapter(telemetry, { at: alertAt, allowInternalKb }) : undefined,
       input: {
         title: input.title,
-        service: input.service,
+        service: input.service?.trim(),
         symptoms: input.symptoms,
         raw_context: input.raw_context ?? "",
         scenarioSlug: input.scenario_slug,
@@ -67,7 +76,7 @@ export async function POST(req: NextRequest) {
       language: input.output_language ?? "en",
       maxSteps: input.max_steps,
       abortSignal: deadline.signal,
-      allowInternalKb: requestHasIncidentDataAccess(req),
+      allowInternalKb,
     });
     return ctx.response(Response.json(result), {
       steps: result.steps,
@@ -87,6 +96,10 @@ export async function POST(req: NextRequest) {
         error: detail,
       });
       return ctx.response(apiError(504, "INVESTIGATION_TIMEOUT", "Investigation timed out. Try fewer steps.", { requestId: ctx.requestId }));
+    }
+    if (err instanceof TelemetryConfigError) {
+      ctx.log("error", "telemetry_misconfigured", { error: detail });
+      return ctx.response(apiError(503, "TELEMETRY_MISCONFIGURED", "Live telemetry is misconfigured on the server. Check the server logs.", { requestId: ctx.requestId }));
     }
     if (err instanceof DiagnosisValidationError) {
       ctx.log("warn", "investigation_diagnosis_rejected", { issue_count: err.issues.length });

@@ -1,0 +1,44 @@
+import { createHash } from "node:crypto";
+import { evidenceItem, type EvidenceItem } from "../agent/evidence";
+import type { TelemetryAdapter } from "../agent/tools";
+import { retrieveContext } from "../kb";
+import type { TelemetryConfig } from "./config";
+import { readLokiLogs } from "./loki";
+import { readPrometheusMetrics } from "./prometheus";
+
+/**
+ * Serves the investigator from live backends at one fixed point in time.
+ * Sources that are not connected throw, so the trace records an unavailable
+ * check instead of an empty result that could be mistaken for "nothing found".
+ */
+export class LiveTelemetryAdapter implements TelemetryAdapter {
+  constructor(private readonly config: TelemetryConfig, private readonly opts: { at: string; allowInternalKb: boolean }) {}
+
+  async read(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<EvidenceItem[]> {
+    signal?.throwIfAborted();
+    const { at } = this.opts, { prometheus, loki } = this.config;
+    const service = String(input.service ?? "").trim();
+    const limit = typeof input.limit === "number" ? input.limit : 12;
+    switch (tool) {
+      case "get_metrics":
+        if (!prometheus) throw new Error("No metrics source is connected");
+        return readPrometheusMetrics({ ...this.config, prometheus }, { service, at, signal, filter: typeof input.filter === "string" ? input.filter : undefined });
+      case "get_logs":
+        if (!loki) throw new Error("No log source is connected");
+        return readLokiLogs({ ...this.config, loki }, { service, at, signal, limit, query: typeof input.query === "string" ? input.query : undefined });
+      case "get_deploy_history":
+        throw new Error("No deploy history source is connected");
+      case "search_runbooks": {
+        if (!this.opts.allowInternalKb) throw new Error("Private knowledge retrieval is unavailable for this caller");
+        const { chunks } = await retrieveContext(String(input.query ?? ""), { limit, abortSignal: signal });
+        return chunks.map(chunk => {
+          const text = chunk.text.length > 900 ? `${chunk.text.slice(0, 900)}… [truncated]` : chunk.text;
+          const id = `kb-${createHash("sha256").update(JSON.stringify([chunk.chunk_id, text])).digest("hex").slice(0, 12)}`;
+          return evidenceItem({ id, kind: "runbook", source: chunk.document_title ?? chunk.source_path, service: "internal-kb", observed_at: at, available_at: at, text });
+        });
+      }
+      default:
+        throw new Error("Read-only adapter refuses this tool");
+    }
+  }
+}
