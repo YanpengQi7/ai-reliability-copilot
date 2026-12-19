@@ -1,0 +1,17 @@
+{
+  "baseline_minutes": 60,
+  "metrics": [
+    { "name": "request_rate", "description": "traffic", "unit": "req/s", "window": "5m", "query": "avg_over_time(sim_request_rate{service_name=\"$service\"}[5m])" },
+    { "name": "error_ratio", "description": "failed requests, errors", "unit": "%", "window": "5m", "query": "avg_over_time(sim_error_ratio{service_name=\"$service\"}[5m])" },
+    { "name": "latency_p99", "description": "request duration", "unit": "s", "window": "5m", "query": "avg_over_time(sim_latency_p99{service_name=\"$service\"}[5m])" },
+    { "name": "cpu_utilization", "description": "cpu usage", "unit": "%", "window": "5m", "query": "avg_over_time(sim_cpu_utilization{service_name=\"$service\"}[5m])" },
+    { "name": "memory_utilization", "description": "memory usage", "unit": "%", "window": "5m", "query": "avg_over_time(sim_memory_utilization{service_name=\"$service\"}[5m])" },
+    { "name": "container_restarts", "description": "pod restarts", "unit": "restarts", "window": "15m", "query": "max_over_time(sim_container_restarts{service_name=\"$service\"}[5m])" },
+    { "name": "db_pool_utilization", "description": "database connections in use", "unit": "%", "window": "5m", "query": "avg_over_time(sim_db_pool_utilization{service_name=\"$service\"}[5m])" },
+    { "name": "db_query_latency_p99", "description": "database query duration", "unit": "s", "window": "5m", "query": "avg_over_time(sim_db_query_latency_p99{service_name=\"$service\"}[5m])" },
+    { "name": "dependency_latency_p99", "description": "upstream http dependency duration", "unit": "s", "window": "5m", "query": "avg_over_time(sim_dependency_latency_p99{service_name=\"$service\"}[5m])" },
+    { "name": "cache_hit_ratio", "description": "cache hits", "unit": "%", "window": "5m", "query": "avg_over_time(sim_cache_hit_ratio{service_name=\"$service\"}[5m])" },
+    { "name": "disk_utilization", "description": "disk volume usage", "unit": "%", "window": "5m", "query": "avg_over_time(sim_disk_utilization{service_name=\"$service\"}[5m])" }
+  ],
+  "logs": { "selector": "{service_name=\"$service\"}", "lookback_minutes": 30 }
+}

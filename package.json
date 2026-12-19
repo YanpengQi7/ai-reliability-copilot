@@ -15,6 +15,7 @@
     "agent": "tsx scripts/run-agent.ts",
     "telemetry:check": "tsx scripts/telemetry-check.ts",
     "agent:replay": "tsx scripts/replay-investigation.ts",
+    "evals:live": "tsx scripts/run-evals-live.ts",
     "evals:agentic": "tsx scripts/run-evals-agentic.ts",
     "calib:grounding": "tsx scripts/calib-grounding.ts",
     "evals:calibrate": "tsx scripts/human-vs-judge.ts",

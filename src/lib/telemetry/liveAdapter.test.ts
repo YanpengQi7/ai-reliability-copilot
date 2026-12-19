@@ -60,6 +60,12 @@ describe("live Prometheus reads", () => {
     expect(step.evidence![0].measurement!.value).toBe(10);
     expect(step.evidence![0].text).toContain("error_ratio = 10 %");
   });
+  it("omits the scoping label so a claim can cite the plain metric name", async () => {
+    fetchMock.mockImplementation(async () => vector([{ service: "checkout", pod: "a" }, "3"]));
+    expect((await run("get_metrics", { service: "checkout", filter: "error" })).evidence![0].measurement!.metric).toBe('error_ratio{pod="a"}');
+    fetchMock.mockImplementation(async () => vector([{ service: "checkout" }, "3"]));
+    expect((await run("get_metrics", { service: "checkout", filter: "error" })).evidence![0].measurement!.metric).toBe("error_ratio");
+  });
   it("never records NaN as a measurement", async () => {
     fetchMock.mockImplementation(async () => vector([{}, "NaN"]));
     const step = await run("get_metrics", { service: "checkout", filter: "error" });
@@ -76,6 +82,26 @@ describe("live Prometheus reads", () => {
   it.each(['x"} or up{a="', "a b", ".*", "$service"])("refuses unsafe service name %s before any request", async service => {
     expect((await run("get_metrics", { service })).status).toBe("error");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("wide metric catalogs", () => {
+  const wide: TelemetryConfig = { ...config, metrics: Array.from({ length: 11 }, (_, i) => ({ name: `metric_${i}`, unit: "%", window: "5m", query: `m${i}{service="$service"}` })) };
+  it("shows a changed metric listed last and still accounts for every steady one", async () => {
+    fetchMock.mockImplementation(async url => {
+      const q = new URL(url).searchParams, now = q.get("time") === String(Date.parse(at) / 1000);
+      return vector([{}, q.get("query")!.startsWith("m10{") && now ? "2" : "94"]);
+    });
+    const step = await run("get_metrics", { service: "checkout" }, wide);
+    expect(step.reason).toBeUndefined();
+    expect(step.evidence).toHaveLength(2);
+    expect(step.evidence![1].measurement).toMatchObject({ metric: "metric_10", value: 2 });
+    for (let i = 0; i < 10; i++) expect(step.observation).toContain(`metric_${i} 94 %`);
+  });
+  it("treats a metric without a baseline as changed", async () => {
+    fetchMock.mockImplementation(async url => new URL(url).searchParams.get("time") === String(Date.parse(at) / 1000) || !url.includes("m3%7B") ? vector([{}, "50"]) : vector());
+    const step = await run("get_metrics", { service: "checkout" }, wide);
+    expect(step.evidence!.find(e => e.measurement)?.measurement!.metric).toBe("metric_3");
   });
 });
 

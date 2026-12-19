@@ -1,0 +1,341 @@
+{
+  "dataset": "holdout",
+  "telemetry": "simulated faults stored in real Prometheus and Loki",
+  "model": "deepseek-flash",
+  "fault_cases": 10,
+  "control_cases": 2,
+  "planned_repeats": 3,
+  "planned_trials": 108,
+  "completed_trials": 103,
+  "note": "The spending cap stopped 5 trials in the last repeat. Labels were assigned by the same model family from the hypothesis text alone.",
+  "arms": {
+    "agent_before_fixes": {
+      "fault_trials": 29,
+      "top1": 16,
+      "top3": 17,
+      "faults_withheld": 3,
+      "errors": 0,
+      "wrong_but_supported": 0,
+      "control_trials": 6,
+      "controls_withheld": 3,
+      "controls_supported_cause": 0,
+      "median_seconds": 9.8,
+      "mean_estimated_usd": 0.0106,
+      "cases": {
+        "archive": {
+          "truth": "disk_full",
+          "top_labels": [
+            "bad_deploy",
+            "disk_full",
+            "dependency_slow"
+          ]
+        },
+        "badges": {
+          "truth": "no_fault",
+          "top_labels": [
+            "withheld",
+            "withheld",
+            "bad_deploy"
+          ]
+        },
+        "feed": {
+          "truth": "traffic_surge",
+          "top_labels": [
+            "traffic_surge",
+            "traffic_surge",
+            "db_pool_exhaustion"
+          ]
+        },
+        "inbox": {
+          "truth": "memory_exhaustion",
+          "top_labels": [
+            "memory_exhaustion",
+            "withheld",
+            "withheld"
+          ]
+        },
+        "invoices": {
+          "truth": "cache_failure",
+          "top_labels": [
+            "db_pool_exhaustion",
+            "db_pool_exhaustion",
+            "db_pool_exhaustion"
+          ]
+        },
+        "maps": {
+          "truth": "dns_failure",
+          "top_labels": [
+            "dns_failure",
+            "dns_failure"
+          ]
+        },
+        "media": {
+          "truth": "dependency_slow",
+          "top_labels": [
+            "dependency_slow",
+            "dependency_slow",
+            "bad_deploy"
+          ]
+        },
+        "partners": {
+          "truth": "certificate_or_credential_expiry",
+          "top_labels": [
+            "certificate_or_credential_expiry",
+            "certificate_or_credential_expiry",
+            "certificate_or_credential_expiry"
+          ]
+        },
+        "quotes": {
+          "truth": "cpu_saturation",
+          "top_labels": [
+            "withheld",
+            "cpu_saturation",
+            "cpu_saturation"
+          ]
+        },
+        "ratings": {
+          "truth": "db_pool_exhaustion",
+          "top_labels": [
+            "db_pool_exhaustion",
+            "db_pool_exhaustion",
+            "db_pool_exhaustion"
+          ]
+        },
+        "themes": {
+          "truth": "no_fault",
+          "top_labels": [
+            "withheld",
+            "bad_deploy",
+            "bad_deploy"
+          ]
+        },
+        "wallet": {
+          "truth": "database_slow",
+          "top_labels": [
+            "db_pool_exhaustion",
+            "db_pool_exhaustion",
+            "db_pool_exhaustion"
+          ]
+        }
+      }
+    },
+    "agent": {
+      "fault_trials": 29,
+      "top1": 24,
+      "top3": 27,
+      "faults_withheld": 1,
+      "errors": 0,
+      "wrong_but_supported": 0,
+      "control_trials": 5,
+      "controls_withheld": 3,
+      "controls_supported_cause": 0,
+      "median_seconds": 9.7,
+      "mean_estimated_usd": 0.0082,
+      "cases": {
+        "archive": {
+          "truth": "disk_full",
+          "top_labels": [
+            "disk_full",
+            "disk_full",
+            "disk_full"
+          ]
+        },
+        "badges": {
+          "truth": "no_fault",
+          "top_labels": [
+            "withheld",
+            "bad_deploy",
+            "withheld"
+          ]
+        },
+        "feed": {
+          "truth": "traffic_surge",
+          "top_labels": [
+            "traffic_surge",
+            "db_pool_exhaustion"
+          ]
+        },
+        "inbox": {
+          "truth": "memory_exhaustion",
+          "top_labels": [
+            "memory_exhaustion",
+            "memory_exhaustion",
+            "memory_exhaustion"
+          ]
+        },
+        "invoices": {
+          "truth": "cache_failure",
+          "top_labels": [
+            "db_pool_exhaustion",
+            "db_pool_exhaustion",
+            "db_pool_exhaustion"
+          ]
+        },
+        "maps": {
+          "truth": "dns_failure",
+          "top_labels": [
+            "dns_failure",
+            "dns_failure",
+            "dns_failure"
+          ]
+        },
+        "media": {
+          "truth": "dependency_slow",
+          "top_labels": [
+            "dependency_slow",
+            "dependency_slow",
+            "withheld"
+          ]
+        },
+        "partners": {
+          "truth": "certificate_or_credential_expiry",
+          "top_labels": [
+            "certificate_or_credential_expiry",
+            "certificate_or_credential_expiry",
+            "certificate_or_credential_expiry"
+          ]
+        },
+        "quotes": {
+          "truth": "cpu_saturation",
+          "top_labels": [
+            "cpu_saturation",
+            "cpu_saturation",
+            "cpu_saturation"
+          ]
+        },
+        "ratings": {
+          "truth": "db_pool_exhaustion",
+          "top_labels": [
+            "db_pool_exhaustion",
+            "db_pool_exhaustion",
+            "db_pool_exhaustion"
+          ]
+        },
+        "themes": {
+          "truth": "no_fault",
+          "top_labels": [
+            "withheld",
+            "bad_deploy"
+          ]
+        },
+        "wallet": {
+          "truth": "database_slow",
+          "top_labels": [
+            "database_slow",
+            "database_slow",
+            "database_slow"
+          ]
+        }
+      }
+    },
+    "single_call_all_evidence": {
+      "fault_trials": 30,
+      "top1": 24,
+      "top3": 27,
+      "faults_withheld": 0,
+      "errors": 0,
+      "wrong_but_supported": 0,
+      "control_trials": 4,
+      "controls_withheld": 0,
+      "controls_supported_cause": 0,
+      "median_seconds": 4.0,
+      "mean_estimated_usd": 0.0023,
+      "cases": {
+        "archive": {
+          "truth": "disk_full",
+          "top_labels": [
+            "disk_full",
+            "disk_full",
+            "disk_full"
+          ]
+        },
+        "badges": {
+          "truth": "no_fault",
+          "top_labels": [
+            "none",
+            "none"
+          ]
+        },
+        "feed": {
+          "truth": "traffic_surge",
+          "top_labels": [
+            "traffic_surge",
+            "traffic_surge",
+            "traffic_surge"
+          ]
+        },
+        "inbox": {
+          "truth": "memory_exhaustion",
+          "top_labels": [
+            "memory_exhaustion",
+            "memory_exhaustion",
+            "memory_exhaustion"
+          ]
+        },
+        "invoices": {
+          "truth": "cache_failure",
+          "top_labels": [
+            "db_pool_exhaustion",
+            "db_pool_exhaustion",
+            "db_pool_exhaustion"
+          ]
+        },
+        "maps": {
+          "truth": "dns_failure",
+          "top_labels": [
+            "dns_failure",
+            "dns_failure",
+            "dns_failure"
+          ]
+        },
+        "media": {
+          "truth": "dependency_slow",
+          "top_labels": [
+            "dependency_slow",
+            "dependency_slow",
+            "dependency_slow"
+          ]
+        },
+        "partners": {
+          "truth": "certificate_or_credential_expiry",
+          "top_labels": [
+            "certificate_or_credential_expiry",
+            "certificate_or_credential_expiry",
+            "certificate_or_credential_expiry"
+          ]
+        },
+        "quotes": {
+          "truth": "cpu_saturation",
+          "top_labels": [
+            "cpu_saturation",
+            "cpu_saturation",
+            "cpu_saturation"
+          ]
+        },
+        "ratings": {
+          "truth": "db_pool_exhaustion",
+          "top_labels": [
+            "db_pool_exhaustion",
+            "db_pool_exhaustion",
+            "db_pool_exhaustion"
+          ]
+        },
+        "themes": {
+          "truth": "no_fault",
+          "top_labels": [
+            "none",
+            "none"
+          ]
+        },
+        "wallet": {
+          "truth": "database_slow",
+          "top_labels": [
+            "db_pool_exhaustion",
+            "db_pool_exhaustion",
+            "db_pool_exhaustion"
+          ]
+        }
+      }
+    }
+  }
+}
