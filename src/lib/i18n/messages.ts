@@ -41,6 +41,7 @@ export const MESSAGES: Messages = {
     en: "Paste an incident. Get a structured 9-section response: summary, severity, root cause hypotheses, investigation checklist, mitigation, postmortem, follow-ups.",
     zh: "粘贴一段故障上下文。AI 给你一份结构化的 9 段响应：摘要、严重等级、根因假设、排查清单、缓解方案、postmortem、后续行动项。",
   },
+  "home.viewRecording": { en: "See a recorded investigation →", zh: "查看录制的调查示例 →" },
   "home.demoLimit": { en: "Demo · 5 req/min", zh: "Demo · 5 次/分钟" },
   "home.field.title": { en: "Title", zh: "标题" },
   "home.field.service": { en: "Affected service", zh: "受影响服务" },

@@ -1,0 +1,422 @@
+{
+  "recorded_at": "2026-12-22T22:21:14.772Z",
+  "max_steps_requested": 8,
+  "result": {
+    "analysis": {
+      "summary": "Checkout-svc is experiencing severe customer-visible degradation: 81% of active checkout users could not complete checkout for 6 minutes, with p99 latency 28s and thread pool exhaustion. Evidence points to a downstream Stripe Connect latency incident as the primary cause, with checkout-svc's lack of circuit breaker/bulkhead amplifying the impact. Severity is SEV1 because sustained impact to at least 50% of users for at least 5 minutes is confirmed.",
+      "severity": "SEV1",
+      "severity_reasoning": "The policy defines SEV1 as sustained impact to at least 50% of users for at least 5 minutes. tool-1 reports 81% of active checkout users could not complete checkout, sustained for 6 minutes (18:37–18:43 UTC). This meets the SEV1 threshold.",
+      "root_causes": [
+        {
+          "hypothesis": "A downstream Stripe Connect latency incident is causing checkout-svc requests to block until the 30s timeout, exhausting the thread pool and collapsing checkout success rate.",
+          "likelihood": "unassessed",
+          "evidence": "Supporting: tool-1, tool-2, tool-3. Contradicting: none. Missing: No request-rate, CPU, or memory metrics to fully exclude a concurrent internal regression or traffic surge.."
+        }
+      ],
+      "investigation_checklist": [
+        {
+          "step": "Confirm Stripe Connect incident status and timeline; verify checkout-svc thread pool recovery after Stripe latency normalizes.",
+          "command": "",
+          "expected": "Confirm or refute: A downstream Stripe Connect latency incident is causing checkout-svc requests to block until the 30s timeout, exhausting the thread pool and collapsing checkout success rate."
+        }
+      ],
+      "mitigation_plan": [
+        {
+          "action": "Engage Stripe support and monitor the Stripe Connect incident status for us-east-1; consider routing or failing over to an alternate Stripe region if available.",
+          "risk": "Failover may introduce configuration errors or data consistency issues if not tested.",
+          "rollback": "Revert routing changes to original Stripe endpoint."
+        },
+        {
+          "action": "Temporarily reduce the Stripe call timeout below the inbound timeout (e.g., to 10s) to fail fast and free worker threads, if safe for payment idempotency.",
+          "risk": "Shorter timeout may cause premature failures for legitimate slow payments.",
+          "rollback": "Restore original 30s timeout."
+        },
+        {
+          "action": "Implement a circuit breaker and bulkhead for Stripe calls to isolate the dependency and prevent thread pool exhaustion in future incidents.",
+          "risk": "Misconfigured thresholds could cause unnecessary circuit trips or reject valid traffic.",
+          "rollback": "Disable circuit breaker/bulkhead via feature flag or revert configuration."
+        }
+      ],
+      "customer_impact": "The policy defines SEV1 as sustained impact to at least 50% of users for at least 5 minutes. tool-1 reports 81% of active checkout users could not complete checkout, sustained for 6 minutes (18:37–18:43 UTC). This meets the SEV1 threshold.",
+      "postmortem_draft": "## Summary\nCheckout-svc is experiencing severe customer-visible degradation: 81% of active checkout users could not complete checkout for 6 minutes, with p99 latency 28s and thread pool exhaustion. Evidence points to a downstream Stripe Connect latency incident as the primary cause, with checkout-svc's lack of circuit breaker/bulkhead amplifying the impact. Severity is SEV1 because sustained impact to at least 50% of users for at least 5 minutes is confirmed.\n\n## Claims and citations\n- 81% of active checkout users could not complete checkout, sustained for 6 minutes (18:37–18:43 UTC). [tool-1]\n- checkout-svc p99 latency is 28s (baseline ~900ms), hitting the 30s gateway timeout. [tool-1]\n- checkout-svc success rate is 22% (baseline 99.5%). [tool-1]\n- checkout-svc thread pool utilization is 100% (all 200 worker threads blocked) and inbound queue depth is 4200 (limit 5000). [tool-1]\n- Stripe Connect p99 latency is 27s (baseline 800ms) for /v1/payment_intents; auth-svc and fraud-svc are normal, isolating the fault to Stripe. [tool-1]\n- Logs show HTTP 504 to client due to upstream Stripe /v1/payment_intents timing out at 30s, worker pool saturation (200/200), and a Stripe status page warning about elevated latency for Connect endpoints in us-east-1. [tool-2]\n- No recent checkout-svc deploys; configuration has Stripe call timeout 30s (equal to inbound timeout), no circuit breaker, and no bulkhead (Stripe shares main worker pool). [tool-3]\n- The lack of circuit breaker and bulkhead likely amplified the impact of the Stripe latency incident by allowing blocked Stripe calls to exhaust the shared worker pool. [tool-1, tool-3]\n\n## Unresolved information\n- No request-rate, CPU, or memory metrics to fully exclude a concurrent internal regression or traffic surge.\n- No confirmation of Stripe incident resolution timeline or root cause from Stripe.\n- No data on whether checkout-svc has retry or fallback logic for Stripe timeouts.",
+      "follow_ups": [
+        {
+          "item": "No request-rate, CPU, or memory metrics to fully exclude a concurrent internal regression or traffic surge.",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "No confirmation of Stripe incident resolution timeline or root cause from Stripe.",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "No data on whether checkout-svc has retry or fallback logic for Stripe timeouts.",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        }
+      ]
+    },
+    "diagnosis": {
+      "summary": "Checkout-svc is experiencing severe customer-visible degradation: 81% of active checkout users could not complete checkout for 6 minutes, with p99 latency 28s and thread pool exhaustion. Evidence points to a downstream Stripe Connect latency incident as the primary cause, with checkout-svc's lack of circuit breaker/bulkhead amplifying the impact. Severity is SEV1 because sustained impact to at least 50% of users for at least 5 minutes is confirmed.",
+      "conclusion_status": "supported",
+      "severity": "SEV1",
+      "severity_reasoning": "The policy defines SEV1 as sustained impact to at least 50% of users for at least 5 minutes. tool-1 reports 81% of active checkout users could not complete checkout, sustained for 6 minutes (18:37–18:43 UTC). This meets the SEV1 threshold.",
+      "root_causes": [
+        {
+          "hypothesis": "A downstream Stripe Connect latency incident is causing checkout-svc requests to block until the 30s timeout, exhausting the thread pool and collapsing checkout success rate.",
+          "supporting_ids": [
+            "tool-1",
+            "tool-2",
+            "tool-3"
+          ],
+          "refuting_ids": [],
+          "missing_evidence": [
+            "No request-rate, CPU, or memory metrics to fully exclude a concurrent internal regression or traffic surge."
+          ],
+          "next_check": "Confirm Stripe Connect incident status and timeline; verify checkout-svc thread pool recovery after Stripe latency normalizes."
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "81% of active checkout users could not complete checkout, sustained for 6 minutes (18:37–18:43 UTC).",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "checkout-svc",
+            "metric": "checkout_users_affected",
+            "value": 81,
+            "unit": "%",
+            "window": "18:37–18:43 UTC (6 min)"
+          }
+        },
+        {
+          "id": "c2",
+          "text": "checkout-svc p99 latency is 28s (baseline ~900ms), hitting the 30s gateway timeout.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "checkout-svc",
+            "metric": "p99_latency",
+            "value": 28,
+            "unit": "s",
+            "window": "2026-12-22T22:21:14.772Z"
+          }
+        },
+        {
+          "id": "c3",
+          "text": "checkout-svc success rate is 22% (baseline 99.5%).",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "checkout-svc",
+            "metric": "success_rate",
+            "value": 22,
+            "unit": "%",
+            "window": "2026-12-22T22:21:14.772Z"
+          }
+        },
+        {
+          "id": "c4",
+          "text": "checkout-svc thread pool utilization is 100% (all 200 worker threads blocked) and inbound queue depth is 4200 (limit 5000).",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "checkout-svc",
+            "metric": "thread_pool_util",
+            "value": 100,
+            "unit": "%",
+            "window": "2026-12-22T22:21:14.772Z"
+          }
+        },
+        {
+          "id": "c5",
+          "text": "Stripe Connect p99 latency is 27s (baseline 800ms) for /v1/payment_intents; auth-svc and fraud-svc are normal, isolating the fault to Stripe.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ]
+        },
+        {
+          "id": "c6",
+          "text": "Logs show HTTP 504 to client due to upstream Stripe /v1/payment_intents timing out at 30s, worker pool saturation (200/200), and a Stripe status page warning about elevated latency for Connect endpoints in us-east-1.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-2"
+          ]
+        },
+        {
+          "id": "c7",
+          "text": "No recent checkout-svc deploys; configuration has Stripe call timeout 30s (equal to inbound timeout), no circuit breaker, and no bulkhead (Stripe shares main worker pool).",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-3"
+          ]
+        },
+        {
+          "id": "c8",
+          "text": "The lack of circuit breaker and bulkhead likely amplified the impact of the Stripe latency incident by allowing blocked Stripe calls to exhaust the shared worker pool.",
+          "kind": "inference",
+          "evidence_ids": [
+            "tool-1",
+            "tool-3"
+          ]
+        }
+      ],
+      "mitigation_plan": [
+        {
+          "action": "Engage Stripe support and monitor the Stripe Connect incident status for us-east-1; consider routing or failing over to an alternate Stripe region if available.",
+          "risk": "Failover may introduce configuration errors or data consistency issues if not tested.",
+          "rollback": "Revert routing changes to original Stripe endpoint."
+        },
+        {
+          "action": "Temporarily reduce the Stripe call timeout below the inbound timeout (e.g., to 10s) to fail fast and free worker threads, if safe for payment idempotency.",
+          "risk": "Shorter timeout may cause premature failures for legitimate slow payments.",
+          "rollback": "Restore original 30s timeout."
+        },
+        {
+          "action": "Implement a circuit breaker and bulkhead for Stripe calls to isolate the dependency and prevent thread pool exhaustion in future incidents.",
+          "risk": "Misconfigured thresholds could cause unnecessary circuit trips or reject valid traffic.",
+          "rollback": "Disable circuit breaker/bulkhead via feature flag or revert configuration."
+        }
+      ],
+      "missing_information": [
+        "No request-rate, CPU, or memory metrics to fully exclude a concurrent internal regression or traffic surge.",
+        "No confirmation of Stripe incident resolution timeline or root cause from Stripe.",
+        "No data on whether checkout-svc has retry or fallback logic for Stripe timeouts."
+      ]
+    },
+    "engine_version": "shared-investigator-v3",
+    "trace": [
+      {
+        "index": 1,
+        "tool": "get_metrics",
+        "input": {
+          "service": "checkout-svc",
+          "filter": ""
+        },
+        "status": "ok",
+        "observation": "Metrics for checkout-svc (7):\n- checkout-svc.checkout_users_affected: 81% — of active checkout users could not complete checkout, sustained 18:37–18:43 UTC (6 min)\n- checkout-svc.p99_latency: 28s (baseline ~900ms) — hitting our 30s gateway timeout\n- checkout-svc.success_rate: 22% (baseline 99.5%)\n- checkout-svc.thread_pool_util: 100% — all 200 worker threads blocked\n- checkout-svc.inbound_queue_depth: 4200 — queue limit 5000\n- stripe.connect.p99 (downstream, from APM): 27s (baseline 800ms) — /v1/payment_intents\n- auth-svc / fraud-svc (downstream): normal — isolates the fault to Stripe",
+        "latency_ms": 0
+      },
+      {
+        "index": 2,
+        "tool": "get_logs",
+        "input": {
+          "service": "checkout-svc",
+          "query": "",
+          "limit": 12
+        },
+        "status": "ok",
+        "observation": "Logs for checkout-svc: showing 3 of 3 line(s).\n18:40:05 ERROR checkout-svc: HTTP 504 to client (upstream Stripe /v1/payment_intents timed out at 30s)\n18:40:18 WARN checkout-svc: worker pool saturated (200/200), inbound queue depth 4200\n18:35:00 WARN stripe status page: 'Investigating elevated latency for Connect endpoints in us-east-1'",
+        "latency_ms": 0
+      },
+      {
+        "index": 3,
+        "tool": "get_deploy_history",
+        "input": {
+          "service": "checkout-svc"
+        },
+        "status": "ok",
+        "observation": "Recent changes for checkout-svc:\n- n/a: No recent checkout-svc deploys. Config of note: Stripe call timeout 30s (== inbound timeout), no circuit breaker, no bulkhead (Stripe shares main worker pool).",
+        "latency_ms": 1
+      }
+    ],
+    "evidence": [
+      {
+        "id": "alert-context",
+        "kind": "user_context",
+        "source": "unverified alert report",
+        "service": "checkout-svc",
+        "observed_at": "2026-12-22T22:21:14.772Z",
+        "available_at": "2026-12-22T22:21:14.772Z",
+        "text": "Checkout success rate dropped from 99.5% to 22%, p99 latency 28s (hitting 30s timeout), thread pool exhausted",
+        "content_hash": "34affe46efa66e2e29eb0e8e1d5db835dbbf6d2c87e15648c82e32c2cf75beb7"
+      },
+      {
+        "id": "tool-1",
+        "kind": "tool_observation",
+        "source": "get_metrics({\"service\":\"checkout-svc\",\"filter\":\"\"})",
+        "service": "checkout-svc",
+        "observed_at": "2026-12-22T22:21:14.772Z",
+        "available_at": "2026-12-22T22:21:14.772Z",
+        "text": "Metrics for checkout-svc (7):\n- checkout-svc.checkout_users_affected: 81% — of active checkout users could not complete checkout, sustained 18:37–18:43 UTC (6 min)\n- checkout-svc.p99_latency: 28s (baseline ~900ms) — hitting our 30s gateway timeout\n- checkout-svc.success_rate: 22% (baseline 99.5%)\n- checkout-svc.thread_pool_util: 100% — all 200 worker threads blocked\n- checkout-svc.inbound_queue_depth: 4200 — queue limit 5000\n- stripe.connect.p99 (downstream, from APM): 27s (baseline 800ms) — /v1/payment_intents\n- auth-svc / fraud-svc (downstream): normal — isolates the fault to Stripe",
+        "content_hash": "5e48c64c6c9e7d58af3ad7e65d6ff5da8d8319c2b792f8c999aff9c3368bca6d"
+      },
+      {
+        "id": "tool-2",
+        "kind": "tool_observation",
+        "source": "get_logs({\"service\":\"checkout-svc\",\"query\":\"\",\"limit\":12})",
+        "service": "checkout-svc",
+        "observed_at": "2026-12-22T22:21:14.772Z",
+        "available_at": "2026-12-22T22:21:14.772Z",
+        "text": "Logs for checkout-svc: showing 3 of 3 line(s).\n18:40:05 ERROR checkout-svc: HTTP 504 to client (upstream Stripe /v1/payment_intents timed out at 30s)\n18:40:18 WARN checkout-svc: worker pool saturated (200/200), inbound queue depth 4200\n18:35:00 WARN stripe status page: 'Investigating elevated latency for Connect endpoints in us-east-1'",
+        "content_hash": "b193ca009bf50326944609b52e95ceb8e6ea5bc8ed46bcc2c41793ebb87524e7"
+      },
+      {
+        "id": "tool-3",
+        "kind": "tool_observation",
+        "source": "get_deploy_history({\"service\":\"checkout-svc\"})",
+        "service": "checkout-svc",
+        "observed_at": "2026-12-22T22:21:14.772Z",
+        "available_at": "2026-12-22T22:21:14.772Z",
+        "text": "Recent changes for checkout-svc:\n- n/a: No recent checkout-svc deploys. Config of note: Stripe call timeout 30s (== inbound timeout), no circuit breaker, no bulkhead (Stripe shares main worker pool).",
+        "content_hash": "3e04df85109bac5ff13710b408d7f2ae5c7d4adc08f48aedb66dbcadc3c85903"
+      }
+    ],
+    "decisions": [
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "A downstream dependency slowdown or saturation is causing checkout-svc requests to block until the 30s timeout, exhausting the thread pool and collapsing success rate.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No metrics, logs, traces, or dependency health data have been retrieved; the alert report is unverified."
+          },
+          {
+            "hypothesis": "A recent deployment introduced a regression (e.g., blocking call, lock contention, or misconfigured timeout) that exhausts the checkout-svc thread pool.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No deploy history retrieved; no logs or metrics to correlate onset with a release."
+          },
+          {
+            "hypothesis": "A traffic surge or resource exhaustion (CPU, memory, connection pool) within checkout-svc is saturating the thread pool independently of downstream dependencies.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No resource metrics or request-rate data retrieved."
+          }
+        ],
+        "done": false,
+        "tool": "get_metrics",
+        "query": "",
+        "reason": "The only evidence is an unverified alert report; no telemetry has been collected. Retrieving all available metrics for checkout-svc is the broadest first check to distinguish downstream latency, resource saturation, and traffic surge before narrowing with logs or deploy history."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "A downstream dependency slowdown or saturation is causing checkout-svc requests to block until the 30s timeout, exhausting the thread pool and collapsing success rate.",
+            "supporting_ids": [
+              "tool-1"
+            ],
+            "refuting_ids": [],
+            "missing": "No logs or traces retrieved to confirm the blocking call path; no deploy history to rule out a concurrent regression."
+          },
+          {
+            "hypothesis": "A recent deployment introduced a regression (e.g., blocking call, lock contention, or misconfigured timeout) that exhausts the checkout-svc thread pool.",
+            "supporting_ids": [],
+            "refuting_ids": [
+              "tool-1"
+            ],
+            "missing": "No deploy history retrieved; tool-1 attributes the slowdown to Stripe rather than an internal regression, but deploy correlation is still absent."
+          },
+          {
+            "hypothesis": "A traffic surge or resource exhaustion (CPU, memory, connection pool) within checkout-svc is saturating the thread pool independently of downstream dependencies.",
+            "supporting_ids": [],
+            "refuting_ids": [
+              "tool-1"
+            ],
+            "missing": "No CPU, memory, or request-rate metrics retrieved; tool-1 shows thread pool exhaustion but attributes it to downstream Stripe latency."
+          }
+        ],
+        "done": false,
+        "tool": "get_logs",
+        "query": "",
+        "reason": "Metrics show thread pool exhaustion and 28s p99 latency with Stripe payment_intents p99 at 27s, but logs are needed to confirm whether checkout-svc threads are blocked on Stripe calls versus an internal regression or resource exhaustion."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "A downstream Stripe Connect latency incident is causing checkout-svc requests to block until the 30s timeout, exhausting the thread pool and collapsing checkout success rate.",
+            "supporting_ids": [
+              "tool-1",
+              "tool-2"
+            ],
+            "refuting_ids": [],
+            "missing": "No deploy history or request-rate/CPU/memory metrics to fully exclude a concurrent internal regression or traffic surge."
+          },
+          {
+            "hypothesis": "A recent checkout-svc deployment introduced a regression that exhausts the thread pool independently of the Stripe slowdown.",
+            "supporting_ids": [],
+            "refuting_ids": [
+              "tool-1",
+              "tool-2"
+            ],
+            "missing": "No deploy history retrieved; tool-1 and tool-2 attribute the blocking to Stripe latency, but deployment correlation is absent."
+          },
+          {
+            "hypothesis": "A traffic surge or internal resource exhaustion (CPU, memory, connection pool) is saturating the thread pool independently of downstream dependencies.",
+            "supporting_ids": [],
+            "refuting_ids": [
+              "tool-1"
+            ],
+            "missing": "No CPU, memory, or request-rate metrics retrieved; tool-1 shows thread pool exhaustion but attributes it to downstream Stripe latency."
+          }
+        ],
+        "done": false,
+        "tool": "get_deploy_history",
+        "query": "",
+        "reason": "Deploy history is the one read-only check that distinguishes the leading downstream-Stripe hypothesis from a concurrent checkout-svc regression; metrics and logs already support the Stripe latency path."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "A downstream Stripe Connect latency incident is causing checkout-svc requests to block until the 30s timeout, exhausting the thread pool and collapsing checkout success rate.",
+            "supporting_ids": [
+              "tool-1",
+              "tool-2",
+              "tool-3"
+            ],
+            "refuting_ids": [],
+            "missing": "No request-rate, CPU, or memory metrics to fully exclude a concurrent internal regression or traffic surge."
+          },
+          {
+            "hypothesis": "A recent checkout-svc deployment introduced a regression that exhausts the thread pool independently of the Stripe slowdown.",
+            "supporting_ids": [],
+            "refuting_ids": [
+              "tool-3"
+            ],
+            "missing": "No deployment correlation; tool-3 reports no recent checkout-svc deploys."
+          },
+          {
+            "hypothesis": "A traffic surge or internal resource exhaustion (CPU, memory, connection pool) is saturating the thread pool independently of downstream dependencies.",
+            "supporting_ids": [],
+            "refuting_ids": [
+              "tool-1"
+            ],
+            "missing": "No CPU, memory, or request-rate metrics retrieved; tool-1 attributes thread pool exhaustion to downstream Stripe latency."
+          }
+        ],
+        "done": true,
+        "tool": "get_metrics",
+        "query": "",
+        "reason": "Evidence is sufficient to identify the likely cause and severity: tool-1 shows 81% of active checkout users affected for 6 minutes, which meets SEV1 under impact-v2, and tool-2/tool-3 link the thread-pool exhaustion to Stripe Connect latency with no recent deploy. No further read-only check is needed."
+      }
+    ],
+    "usage": {
+      "model_calls": 6,
+      "tokens_in": 13920,
+      "tokens_out": 4152,
+      "cost_usd": 0.009158399999999999
+    },
+    "steps": 4,
+    "completed": true,
+    "validation": "corrected",
+    "stop_reason": "model_done",
+    "language": "en"
+  }
+}

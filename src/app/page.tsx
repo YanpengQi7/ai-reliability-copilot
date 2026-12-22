@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { experimental_useObject as useObject } from "@ai-sdk/react";
 import { AnalysisSchema } from "@/lib/schema";
@@ -148,6 +149,7 @@ export default function Home() {
           <div>
             <h1 className="text-3xl md:text-4xl font-bold tracking-tight">{t("home.title")}</h1>
             <p className="text-neutral-400 mt-2 max-w-2xl">{t("home.subtitle")}</p>
+            <Link href="/investigate?recording=db-connection-pool-exhausted" className="mt-2 inline-block text-sm text-sky-300 hover:underline">{t("home.viewRecording")}</Link>
           </div>
           <div className="flex flex-col items-end gap-2">
             <span className="text-xs px-2 py-1 rounded border border-amber-500/40 bg-amber-500/10 text-amber-300">

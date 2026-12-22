@@ -1,0 +1,501 @@
+{
+  "recorded_at": "2026-12-22T22:21:14.749Z",
+  "max_steps_requested": 8,
+  "result": {
+    "analysis": {
+      "summary": "Verified metrics show 62% of active checkout users experienced failed or timed-out checkouts for 8 minutes, with p99 latency 4.8s and 12% HTTP 500s. Logs and DB metrics indicate Postgres connection exhaustion coinciding with an unindexed ledger_entries scan; the 13:50 deploy added the settlement batch that runs every 30s. Severity is SEV1 because sustained impact to at least 50% of users for at least 5 minutes is confirmed.",
+      "severity": "SEV1",
+      "severity_reasoning": "tool-1 reports 62% of active checkout users had a failed or timed-out checkout sustained for 8 minutes (14:02–14:10 UTC), meeting the SEV1 threshold of at least 50% of users for at least 5 minutes. This is an affected-user percentage, not a request-failure percentage.",
+      "root_causes": [
+        {
+          "hypothesis": "Postgres connection pool exhaustion caused by a long-running unindexed ledger_entries scan is the primary cause of payment-svc checkout failures and latency.",
+          "likelihood": "unassessed",
+          "evidence": "Supporting: tool-1, tool-2, tool-3. Contradicting: none. Missing: Connection pool configuration and max_connections settings; Query execution plan confirmation for the ledger_entries scan; Whether the slow query is new or chronic."
+        },
+        {
+          "hypothesis": "The 13:50 payment-svc v2.41 deploy introduced the nightly settlement batch that triggers the unindexed ledger_entries scan, causing connection exhaustion.",
+          "likelihood": "unassessed",
+          "evidence": "Supporting: tool-3, tool-1, tool-2. Contradicting: none. Missing: Version-correlated metrics or logs tying v2.41 to the 14:02 onset; Confirmation that the settlement batch is the source of the slow query."
+        }
+      ],
+      "investigation_checklist": [
+        {
+          "step": "Inspect Postgres connection pool configuration, confirm the query plan for the ledger_entries scan, and check whether the scan predates the 13:50 deploy.",
+          "command": "",
+          "expected": "Confirm or refute: Postgres connection pool exhaustion caused by a long-running unindexed ledger_entries scan is the primary cause of payment-svc checkout failures and latency."
+        },
+        {
+          "step": "Correlate v2.41 deployment timing with the first occurrence of the slow query and connection exhaustion.",
+          "command": "",
+          "expected": "Confirm or refute: The 13:50 payment-svc v2.41 deploy introduced the nightly settlement batch that triggers the unindexed ledger_entries scan, causing connection exhaustion."
+        }
+      ],
+      "mitigation_plan": [
+        {
+          "action": "Add an index on ledger_entries(status) to eliminate the full scan.",
+          "risk": "Index creation may lock the table or consume I/O; schedule during low traffic or use CONCURRENTLY.",
+          "rollback": "Drop the index if it causes performance regression."
+        },
+        {
+          "action": "Temporarily disable or throttle the settlement batch cron job to stop the recurring slow query.",
+          "risk": "Settlement processing may be delayed.",
+          "rollback": "Re-enable the cron job once the index is in place."
+        },
+        {
+          "action": "Increase Postgres max_connections or adjust payment-svc connection pool limits to provide headroom.",
+          "risk": "Higher max_connections increases memory usage; pool changes may require restart.",
+          "rollback": "Revert configuration and restart affected services."
+        }
+      ],
+      "customer_impact": "tool-1 reports 62% of active checkout users had a failed or timed-out checkout sustained for 8 minutes (14:02–14:10 UTC), meeting the SEV1 threshold of at least 50% of users for at least 5 minutes. This is an affected-user percentage, not a request-failure percentage.",
+      "postmortem_draft": "## Summary\nVerified metrics show 62% of active checkout users experienced failed or timed-out checkouts for 8 minutes, with p99 latency 4.8s and 12% HTTP 500s. Logs and DB metrics indicate Postgres connection exhaustion coinciding with an unindexed ledger_entries scan; the 13:50 deploy added the settlement batch that runs every 30s. Severity is SEV1 because sustained impact to at least 50% of users for at least 5 minutes is confirmed.\n\n## Claims and citations\n- 62% of active checkout users had a failed or timed-out checkout, sustained 14:02–14:10 UTC (8 min). [tool-1]\n- payment-svc p99 latency was 4.8s (baseline 120ms), jumping within ~3 min starting 14:02 UTC. [tool-1]\n- payment-svc error rate was 12% (baseline 0.1%), mostly HTTP 500. [tool-1]\n- postgres-primary active_connections reached 500/500 (baseline ~120/500) with 87 waiting queries (baseline 0). [tool-1]\n- postgres-primary slow_query SELECT * FROM ledger_entries WHERE status='pending' has no index on status, full scan ~12M rows, ~2.4s/exec, runs every 30s. [tool-1]\n- payment-svc logs show FATAL 'too many clients already' and connection refused errors at 14:02–14:03, and checkout handler returned 500 due to no DB connection available. [tool-2]\n- payment-svc v2.41 shipped at 13:50 with changelog 'added nightly settlement batch (cron: */30 * * * *)'; no infra/DB changes in the past 7 days. [tool-3]\n- The unverified alert report describes p99 latency 4.8s, 12% 500 error rate, and customer-reported failed checkouts. [alert-context]\n\n## Unresolved information\n- Connection pool configuration and max_connections settings\n- Query execution plan confirmation for the ledger_entries scan\n- Whether the slow query is new or chronic\n- Version-correlated metrics or logs tying v2.41 to the 14:02 onset\n- Confirmation that the settlement batch is the source of the slow query\n- Private knowledge retrieval (search_runbooks) was unavailable",
+      "follow_ups": [
+        {
+          "item": "Connection pool configuration and max_connections settings",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Query execution plan confirmation for the ledger_entries scan",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Whether the slow query is new or chronic",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Version-correlated metrics or logs tying v2.41 to the 14:02 onset",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Confirmation that the settlement batch is the source of the slow query",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Private knowledge retrieval (search_runbooks) was unavailable",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        }
+      ]
+    },
+    "diagnosis": {
+      "summary": "Verified metrics show 62% of active checkout users experienced failed or timed-out checkouts for 8 minutes, with p99 latency 4.8s and 12% HTTP 500s. Logs and DB metrics indicate Postgres connection exhaustion coinciding with an unindexed ledger_entries scan; the 13:50 deploy added the settlement batch that runs every 30s. Severity is SEV1 because sustained impact to at least 50% of users for at least 5 minutes is confirmed.",
+      "conclusion_status": "supported",
+      "severity": "SEV1",
+      "severity_reasoning": "tool-1 reports 62% of active checkout users had a failed or timed-out checkout sustained for 8 minutes (14:02–14:10 UTC), meeting the SEV1 threshold of at least 50% of users for at least 5 minutes. This is an affected-user percentage, not a request-failure percentage.",
+      "root_causes": [
+        {
+          "hypothesis": "Postgres connection pool exhaustion caused by a long-running unindexed ledger_entries scan is the primary cause of payment-svc checkout failures and latency.",
+          "supporting_ids": [
+            "tool-1",
+            "tool-2",
+            "tool-3"
+          ],
+          "refuting_ids": [],
+          "missing_evidence": [
+            "Connection pool configuration and max_connections settings",
+            "Query execution plan confirmation for the ledger_entries scan",
+            "Whether the slow query is new or chronic"
+          ],
+          "next_check": "Inspect Postgres connection pool configuration, confirm the query plan for the ledger_entries scan, and check whether the scan predates the 13:50 deploy."
+        },
+        {
+          "hypothesis": "The 13:50 payment-svc v2.41 deploy introduced the nightly settlement batch that triggers the unindexed ledger_entries scan, causing connection exhaustion.",
+          "supporting_ids": [
+            "tool-3",
+            "tool-1",
+            "tool-2"
+          ],
+          "refuting_ids": [],
+          "missing_evidence": [
+            "Version-correlated metrics or logs tying v2.41 to the 14:02 onset",
+            "Confirmation that the settlement batch is the source of the slow query"
+          ],
+          "next_check": "Correlate v2.41 deployment timing with the first occurrence of the slow query and connection exhaustion."
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "62% of active checkout users had a failed or timed-out checkout, sustained 14:02–14:10 UTC (8 min).",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "payment-svc",
+            "metric": "checkout_users_affected",
+            "value": 62,
+            "unit": "%",
+            "window": "14:02–14:10 UTC"
+          }
+        },
+        {
+          "id": "c2",
+          "text": "payment-svc p99 latency was 4.8s (baseline 120ms), jumping within ~3 min starting 14:02 UTC.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "payment-svc",
+            "metric": "p99_latency",
+            "value": 4.8,
+            "unit": "s",
+            "window": "starting 14:02 UTC"
+          }
+        },
+        {
+          "id": "c3",
+          "text": "payment-svc error rate was 12% (baseline 0.1%), mostly HTTP 500.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "payment-svc",
+            "metric": "error_rate",
+            "value": 12,
+            "unit": "%",
+            "window": "14:02–14:10 UTC"
+          }
+        },
+        {
+          "id": "c4",
+          "text": "postgres-primary active_connections reached 500/500 (baseline ~120/500) with 87 waiting queries (baseline 0).",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ]
+        },
+        {
+          "id": "c5",
+          "text": "postgres-primary slow_query SELECT * FROM ledger_entries WHERE status='pending' has no index on status, full scan ~12M rows, ~2.4s/exec, runs every 30s.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ]
+        },
+        {
+          "id": "c6",
+          "text": "payment-svc logs show FATAL 'too many clients already' and connection refused errors at 14:02–14:03, and checkout handler returned 500 due to no DB connection available.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-2"
+          ]
+        },
+        {
+          "id": "c7",
+          "text": "payment-svc v2.41 shipped at 13:50 with changelog 'added nightly settlement batch (cron: */30 * * * *)'; no infra/DB changes in the past 7 days.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-3"
+          ]
+        },
+        {
+          "id": "c8",
+          "text": "The unverified alert report describes p99 latency 4.8s, 12% 500 error rate, and customer-reported failed checkouts.",
+          "kind": "observed",
+          "evidence_ids": [
+            "alert-context"
+          ]
+        }
+      ],
+      "mitigation_plan": [
+        {
+          "action": "Add an index on ledger_entries(status) to eliminate the full scan.",
+          "risk": "Index creation may lock the table or consume I/O; schedule during low traffic or use CONCURRENTLY.",
+          "rollback": "Drop the index if it causes performance regression."
+        },
+        {
+          "action": "Temporarily disable or throttle the settlement batch cron job to stop the recurring slow query.",
+          "risk": "Settlement processing may be delayed.",
+          "rollback": "Re-enable the cron job once the index is in place."
+        },
+        {
+          "action": "Increase Postgres max_connections or adjust payment-svc connection pool limits to provide headroom.",
+          "risk": "Higher max_connections increases memory usage; pool changes may require restart.",
+          "rollback": "Revert configuration and restart affected services."
+        }
+      ],
+      "missing_information": [
+        "Connection pool configuration and max_connections settings",
+        "Query execution plan confirmation for the ledger_entries scan",
+        "Whether the slow query is new or chronic",
+        "Version-correlated metrics or logs tying v2.41 to the 14:02 onset",
+        "Confirmation that the settlement batch is the source of the slow query",
+        "Private knowledge retrieval (search_runbooks) was unavailable"
+      ]
+    },
+    "engine_version": "shared-investigator-v3",
+    "trace": [
+      {
+        "index": 1,
+        "tool": "get_metrics",
+        "input": {
+          "service": "payment-svc",
+          "filter": ""
+        },
+        "status": "ok",
+        "observation": "Metrics for payment-svc (7):\n- payment-svc.checkout_users_affected: 62% — of active checkout users had a failed or timed-out checkout, sustained 14:02–14:10 UTC (8 min)\n- payment-svc.p99_latency: 4.8s (baseline 120ms) — jumped within ~3 min starting 14:02 UTC\n- payment-svc.error_rate: 12% (baseline 0.1%) — mostly HTTP 500\n- postgres-primary.cpu: 35% (baseline ~35%) — normal — the misleading signal\n- postgres-primary.active_connections: 500 / 500 (baseline ~120 / 500) — max_connections reached\n- postgres-primary.waiting_queries: 87 (baseline 0)\n- postgres-primary.slow_query: SELECT * FROM ledger_entries WHERE status='pending' — no index on status; full scan ~12M rows, ~2.4s/exec, runs every 30s",
+        "latency_ms": 0
+      },
+      {
+        "index": 2,
+        "tool": "get_logs",
+        "input": {
+          "service": "payment-svc",
+          "query": "",
+          "limit": 12
+        },
+        "status": "ok",
+        "observation": "Logs for payment-svc: showing 5 of 5 line(s).\n14:02:11 FATAL payment-svc → postgres-primary: FATAL: sorry, too many clients already\n14:02:14 ERROR payment-svc: connection refused (postgres-primary:5432)\n14:02:31 FATAL payment-svc → postgres-primary: FATAL: sorry, too many clients already\n14:03:02 ERROR payment-svc: checkout handler returned 500 (no DB connection available)\n14:03:30 WARN settlement-batch: ledger scan running 2.41s (status='pending')",
+        "latency_ms": 0
+      },
+      {
+        "index": 3,
+        "tool": "get_deploy_history",
+        "input": {
+          "service": "payment-svc"
+        },
+        "status": "ok",
+        "observation": "Recent changes for payment-svc:\n- 13:50: payment-svc v2.41 shipped. Changelog: 'added nightly settlement batch (cron: */30 * * * *)'\n- 7 days ago: No infra/DB changes in the past 7 days.",
+        "latency_ms": 0
+      },
+      {
+        "index": 4,
+        "tool": "search_runbooks",
+        "input": {
+          "query": "postgres connection exhaustion unindexed query",
+          "limit": 4
+        },
+        "status": "empty",
+        "observation": "Private knowledge retrieval is unavailable for this caller.",
+        "latency_ms": 0
+      }
+    ],
+    "evidence": [
+      {
+        "id": "alert-context",
+        "kind": "user_context",
+        "source": "unverified alert report",
+        "service": "payment-svc",
+        "observed_at": "2026-12-22T22:21:14.749Z",
+        "available_at": "2026-12-22T22:21:14.749Z",
+        "text": "p99 latency 4.8s (up from 120ms), 12% 500 error rate, customers report failed checkouts",
+        "content_hash": "3540eb5ea75de3099ca7b58238d0062b743df57aace6ff6f50de538c8c527783"
+      },
+      {
+        "id": "tool-1",
+        "kind": "tool_observation",
+        "source": "get_metrics({\"service\":\"payment-svc\",\"filter\":\"\"})",
+        "service": "payment-svc",
+        "observed_at": "2026-12-22T22:21:14.749Z",
+        "available_at": "2026-12-22T22:21:14.749Z",
+        "text": "Metrics for payment-svc (7):\n- payment-svc.checkout_users_affected: 62% — of active checkout users had a failed or timed-out checkout, sustained 14:02–14:10 UTC (8 min)\n- payment-svc.p99_latency: 4.8s (baseline 120ms) — jumped within ~3 min starting 14:02 UTC\n- payment-svc.error_rate: 12% (baseline 0.1%) — mostly HTTP 500\n- postgres-primary.cpu: 35% (baseline ~35%) — normal — the misleading signal\n- postgres-primary.active_connections: 500 / 500 (baseline ~120 / 500) — max_connections reached\n- postgres-primary.waiting_queries: 87 (baseline 0)\n- postgres-primary.slow_query: SELECT * FROM ledger_entries WHERE status='pending' — no index on status; full scan ~12M rows, ~2.4s/exec, runs every 30s",
+        "content_hash": "5a13de339a3ba09715689b0be4eb0c16ab7c3aac6c31fe8dc8b34ef84c354eb5"
+      },
+      {
+        "id": "tool-2",
+        "kind": "tool_observation",
+        "source": "get_logs({\"service\":\"payment-svc\",\"query\":\"\",\"limit\":12})",
+        "service": "payment-svc",
+        "observed_at": "2026-12-22T22:21:14.749Z",
+        "available_at": "2026-12-22T22:21:14.749Z",
+        "text": "Logs for payment-svc: showing 5 of 5 line(s).\n14:02:11 FATAL payment-svc → postgres-primary: FATAL: sorry, too many clients already\n14:02:14 ERROR payment-svc: connection refused (postgres-primary:5432)\n14:02:31 FATAL payment-svc → postgres-primary: FATAL: sorry, too many clients already\n14:03:02 ERROR payment-svc: checkout handler returned 500 (no DB connection available)\n14:03:30 WARN settlement-batch: ledger scan running 2.41s (status='pending')",
+        "content_hash": "e1f0db6d334da53218be877af312f2011f082da663672a323ed94fae4499c657"
+      },
+      {
+        "id": "tool-3",
+        "kind": "tool_observation",
+        "source": "get_deploy_history({\"service\":\"payment-svc\"})",
+        "service": "payment-svc",
+        "observed_at": "2026-12-22T22:21:14.749Z",
+        "available_at": "2026-12-22T22:21:14.749Z",
+        "text": "Recent changes for payment-svc:\n- 13:50: payment-svc v2.41 shipped. Changelog: 'added nightly settlement batch (cron: */30 * * * *)'\n- 7 days ago: No infra/DB changes in the past 7 days.",
+        "content_hash": "4ca4233d85c5a2f0fed806c78d681458631454d7eecad80b72dd429aa467cb68"
+      }
+    ],
+    "decisions": [
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "A recent deployment to payment-svc introduced a regression causing elevated latency and 500 errors.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No deploy history or version-correlated metrics/logs yet."
+          },
+          {
+            "hypothesis": "A downstream dependency or resource saturation (CPU, memory, DB, or network) is causing payment-svc latency and errors.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No metrics or logs showing resource utilization or dependency health."
+          },
+          {
+            "hypothesis": "An application-level fault (e.g., exception burst, misconfiguration, or traffic surge) is producing 500s and latency.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No error logs, stack traces, or traffic metrics."
+          }
+        ],
+        "done": false,
+        "tool": "get_metrics",
+        "query": "",
+        "reason": "The alert is unverified and no telemetry has been collected. Fetch all available metrics for payment-svc to establish observed latency, error rate, resource saturation, and dependency signals before narrowing causes."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "A recent deployment to payment-svc introduced a regression causing elevated latency and 500 errors.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No deploy history or version-correlated metrics/logs yet."
+          },
+          {
+            "hypothesis": "A downstream dependency or resource saturation (CPU, memory, DB, or network) is causing payment-svc latency and errors.",
+            "supporting_ids": [
+              "alert-context",
+              "tool-1"
+            ],
+            "refuting_ids": [],
+            "missing": "No logs or dependency health metrics beyond the supplied DB connection and slow-query signals."
+          },
+          {
+            "hypothesis": "An application-level fault (e.g., exception burst, misconfiguration, or traffic surge) is producing 500s and latency.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No error logs, stack traces, or traffic metrics."
+          }
+        ],
+        "done": false,
+        "tool": "get_logs",
+        "query": "",
+        "reason": "The metrics show DB connection exhaustion and a slow full-scan query, but logs are needed to distinguish whether payment-svc 500s are directly caused by DB timeouts/connection-pool exhaustion versus an application exception or deployment regression."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "Postgres connection pool exhaustion caused by a long-running unindexed ledger_entries scan is the primary cause of payment-svc checkout failures and latency.",
+            "supporting_ids": [
+              "tool-1",
+              "tool-2"
+            ],
+            "refuting_ids": [],
+            "missing": "No evidence of connection pool configuration, query execution plan confirmation, or whether the slow query is new or chronic."
+          },
+          {
+            "hypothesis": "A recent deployment to payment-svc introduced a regression causing elevated latency and 500 errors.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No deploy history or version-correlated metrics/logs."
+          },
+          {
+            "hypothesis": "An application-level fault (e.g., exception burst, misconfiguration, or traffic surge) is producing 500s and latency.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No application error logs, stack traces, or traffic metrics beyond DB connection failures."
+          }
+        ],
+        "done": false,
+        "tool": "get_deploy_history",
+        "query": "",
+        "reason": "Check whether a recent payment-svc deployment correlates with the 14:02 UTC onset, to distinguish a deployment regression from the DB connection exhaustion already evidenced."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "Postgres connection pool exhaustion caused by a long-running unindexed ledger_entries scan is the primary cause of payment-svc checkout failures and latency.",
+            "supporting_ids": [
+              "tool-1",
+              "tool-2"
+            ],
+            "refuting_ids": [],
+            "missing": "No evidence of connection pool configuration, query execution plan confirmation, or whether the slow query is new or chronic."
+          },
+          {
+            "hypothesis": "A recent deployment to payment-svc introduced a regression causing elevated latency and 500 errors.",
+            "supporting_ids": [
+              "tool-3"
+            ],
+            "refuting_ids": [],
+            "missing": "No version-correlated metrics or logs tying the 13:50 v2.41 deploy to the 14:02 onset."
+          },
+          {
+            "hypothesis": "An application-level fault (e.g., exception burst, misconfiguration, or traffic surge) is producing 500s and latency.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No application error logs, stack traces, or traffic metrics beyond DB connection failures."
+          }
+        ],
+        "done": false,
+        "tool": "search_runbooks",
+        "query": "postgres connection exhaustion unindexed query",
+        "reason": "Metrics and logs point to Postgres max_connections saturation with a slow unindexed ledger_entries scan, but the deploy history shows a new settlement batch cron added at 13:50, shortly before the 14:02 onset. A runbook check on connection exhaustion and unindexed-query remediation will distinguish whether the new batch is the trigger and guide the next diagnostic step."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "Postgres connection pool exhaustion caused by a long-running unindexed ledger_entries scan is the primary cause of payment-svc checkout failures and latency.",
+            "supporting_ids": [
+              "tool-1",
+              "tool-2"
+            ],
+            "refuting_ids": [],
+            "missing": "No evidence of connection pool configuration, query execution plan confirmation, or whether the slow query is new or chronic."
+          },
+          {
+            "hypothesis": "A recent deployment to payment-svc introduced a regression causing elevated latency and 500 errors.",
+            "supporting_ids": [
+              "tool-3"
+            ],
+            "refuting_ids": [],
+            "missing": "No version-correlated metrics or logs tying the 13:50 v2.41 deploy to the 14:02 onset."
+          },
+          {
+            "hypothesis": "An application-level fault (e.g., exception burst, misconfiguration, or traffic surge) is producing 500s and latency.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No application error logs, stack traces, or traffic metrics beyond DB connection failures."
+          }
+        ],
+        "done": true,
+        "tool": "get_metrics",
+        "query": "",
+        "reason": "Evidence is sufficient to stop: metrics and logs directly show Postgres max_connections reached, waiting queries, and an unindexed ledger_entries scan coinciding with the 14:02 onset, while the deploy history provides a plausible trigger. No further read-only check is needed to distinguish the leading cause."
+      }
+    ],
+    "usage": {
+      "model_calls": 7,
+      "tokens_in": 17004,
+      "tokens_out": 4437,
+      "cost_usd": 0.0104256
+    },
+    "steps": 5,
+    "completed": true,
+    "validation": "corrected",
+    "stop_reason": "model_done",
+    "language": "en"
+  }
+}

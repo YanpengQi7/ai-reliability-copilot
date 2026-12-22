@@ -1,0 +1,470 @@
+{
+  "recorded_at": "2026-12-22T22:21:14.319Z",
+  "max_steps_requested": 8,
+  "result": {
+    "analysis": {
+      "summary": "catalog-svc experienced a 5-minute customer-visible degradation from 09:00–09:05 UTC: 71% of active users had a 503 or product page slower than 10s, p99 latency rose to 15s, and 503 rate was 8%. The leading hypothesis is synchronized expiry of pre-warmed catalog cache keys at 09:00 UTC, causing a cache-miss storm that saturated Postgres CPU and connection pool. Redis CPU was normal, but cache miss rate was 95%. The alert report is unverified context; the metrics and logs are tool observations.",
+      "severity": "SEV1",
+      "severity_reasoning": "The observed metrics show 71% of active users affected by 503s or product pages slower than 10s for 5 minutes, which meets the SEV1 threshold of sustained impact to at least 50% of users for at least 5 minutes. This is based on the users_affected metric, not the 8% request failure rate.",
+      "root_causes": [
+        {
+          "hypothesis": "Synchronized expiry of pre-warmed catalog cache keys at 09:00 UTC caused a cache-miss storm, driving DB CPU to 100%, p99 latency to 15s, and intermittent 503s.",
+          "likelihood": "unassessed",
+          "evidence": "Supporting: tool-1, tool-2, tool-3. Contradicting: none. Missing: Direct Redis-side evidence confirming simultaneous key expiry; Causal trace linking cache misses to DB saturation and user impact."
+        }
+      ],
+      "investigation_checklist": [
+        {
+          "step": "Inspect Redis key TTL distribution and expiry events around 09:00 UTC, and correlate cache-miss logs with DB connection pool saturation.",
+          "command": "",
+          "expected": "Confirm or refute: Synchronized expiry of pre-warmed catalog cache keys at 09:00 UTC caused a cache-miss storm, driving DB CPU to 100%, p99 latency to 15s, and intermittent 503s."
+        }
+      ],
+      "mitigation_plan": [
+        {
+          "action": "Add per-key locking or request coalescing for cache misses to prevent a stampede from hitting the database.",
+          "risk": "May add latency for concurrent misses and requires careful lock timeout handling.",
+          "rollback": "Disable the locking/coalescing feature flag and revert to direct DB queries."
+        },
+        {
+          "action": "Stagger cache TTLs with jitter and avoid synchronized expiry of pre-warmed keys.",
+          "risk": "Changes cache hit patterns and may increase DB load if TTLs are shortened or poorly distributed.",
+          "rollback": "Restore the previous TTL configuration and pre-warm schedule."
+        },
+        {
+          "action": "Pre-warm or refresh cache keys before the expected expiry window and monitor cache miss rate as a leading indicator.",
+          "risk": "Additional pre-warm load on the database and cache.",
+          "rollback": "Disable the pre-warm job and revert to the existing schedule."
+        }
+      ],
+      "customer_impact": "The observed metrics show 71% of active users affected by 503s or product pages slower than 10s for 5 minutes, which meets the SEV1 threshold of sustained impact to at least 50% of users for at least 5 minutes. This is based on the users_affected metric, not the 8% request failure rate.",
+      "postmortem_draft": "## Summary\ncatalog-svc experienced a 5-minute customer-visible degradation from 09:00–09:05 UTC: 71% of active users had a 503 or product page slower than 10s, p99 latency rose to 15s, and 503 rate was 8%. The leading hypothesis is synchronized expiry of pre-warmed catalog cache keys at 09:00 UTC, causing a cache-miss storm that saturated Postgres CPU and connection pool. Redis CPU was normal, but cache miss rate was 95%. The alert report is unverified context; the metrics and logs are tool observations.\n\n## Claims and citations\n- The unverified alert report states DB CPU 100%, p99 latency 15s, intermittent 503s, Redis CPU normal, and cache miss rate 95% for catalog-svc. [alert-context]\n- catalog-svc users_affected was 71% of active users with a 503 or product page slower than 10s, sustained 09:00–09:05 UTC (5 min). [tool-1]\n- catalog-svc p99 latency was 15s (baseline 80ms), exploding at exactly 09:00:00 UTC. [tool-1]\n- catalog-svc 503 rate was 8%, intermittent during DB overload. [tool-1]\n- Postgres CPU was 100% sustained with lock waits climbing; Redis CPU was 25% and cache miss rate for catalog:item:* was 95% (baseline 2%). [tool-1]\n- Traffic was 12x normal at 09:00 UTC, attributed to a Black Friday marketing email blast. [tool-1]\n- Logs show the last cache hit at 08:59:58, first cache miss plus DB query at 09:00:00, and DB connection pool at ceiling with queries queueing at 09:00:02. [tool-2]\n- A nightly job pre-warmed homepage catalog cache with TTL=7h at 02:00, so all keys would expire simultaneously at 09:00; no per-key locking was present, and every miss triggers a fresh DB query. [tool-3]\n\n## Unresolved information\n- Direct Redis-side evidence confirming simultaneous key expiry at 09:00 UTC.\n- Causal trace linking cache misses to Postgres saturation and user-visible 503s.\n- Redis logs or runbook evidence for the high miss rate despite normal Redis CPU.\n- Deploy or configuration history for catalog-svc to rule out a cache-key or TTL regression.\n- Private knowledge retrieval was unavailable, so no runbook evidence was obtained.",
+      "follow_ups": [
+        {
+          "item": "Direct Redis-side evidence confirming simultaneous key expiry at 09:00 UTC.",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Causal trace linking cache misses to Postgres saturation and user-visible 503s.",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Redis logs or runbook evidence for the high miss rate despite normal Redis CPU.",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Deploy or configuration history for catalog-svc to rule out a cache-key or TTL regression.",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        },
+        {
+          "item": "Private knowledge retrieval was unavailable, so no runbook evidence was obtained.",
+          "owner_role": "on-call engineer",
+          "priority": "P1"
+        }
+      ]
+    },
+    "diagnosis": {
+      "summary": "catalog-svc experienced a 5-minute customer-visible degradation from 09:00–09:05 UTC: 71% of active users had a 503 or product page slower than 10s, p99 latency rose to 15s, and 503 rate was 8%. The leading hypothesis is synchronized expiry of pre-warmed catalog cache keys at 09:00 UTC, causing a cache-miss storm that saturated Postgres CPU and connection pool. Redis CPU was normal, but cache miss rate was 95%. The alert report is unverified context; the metrics and logs are tool observations.",
+      "conclusion_status": "tentative",
+      "severity": "SEV1",
+      "severity_reasoning": "The observed metrics show 71% of active users affected by 503s or product pages slower than 10s for 5 minutes, which meets the SEV1 threshold of sustained impact to at least 50% of users for at least 5 minutes. This is based on the users_affected metric, not the 8% request failure rate.",
+      "root_causes": [
+        {
+          "hypothesis": "Synchronized expiry of pre-warmed catalog cache keys at 09:00 UTC caused a cache-miss storm, driving DB CPU to 100%, p99 latency to 15s, and intermittent 503s.",
+          "supporting_ids": [
+            "tool-1",
+            "tool-2",
+            "tool-3"
+          ],
+          "refuting_ids": [],
+          "missing_evidence": [
+            "Direct Redis-side evidence confirming simultaneous key expiry",
+            "Causal trace linking cache misses to DB saturation and user impact"
+          ],
+          "next_check": "Inspect Redis key TTL distribution and expiry events around 09:00 UTC, and correlate cache-miss logs with DB connection pool saturation."
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "The unverified alert report states DB CPU 100%, p99 latency 15s, intermittent 503s, Redis CPU normal, and cache miss rate 95% for catalog-svc.",
+          "kind": "observed",
+          "evidence_ids": [
+            "alert-context"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "catalog-svc users_affected was 71% of active users with a 503 or product page slower than 10s, sustained 09:00–09:05 UTC (5 min).",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "catalog-svc",
+            "metric": "users_affected",
+            "value": 71,
+            "unit": "%",
+            "window": "09:00–09:05 UTC"
+          }
+        },
+        {
+          "id": "c3",
+          "text": "catalog-svc p99 latency was 15s (baseline 80ms), exploding at exactly 09:00:00 UTC.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "catalog-svc",
+            "metric": "p99_latency",
+            "value": 15,
+            "unit": "s",
+            "window": "09:00 UTC"
+          }
+        },
+        {
+          "id": "c4",
+          "text": "catalog-svc 503 rate was 8%, intermittent during DB overload.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "catalog-svc",
+            "metric": "503_rate",
+            "value": 8,
+            "unit": "%",
+            "window": "09:00–09:05 UTC"
+          }
+        },
+        {
+          "id": "c5",
+          "text": "Postgres CPU was 100% sustained with lock waits climbing; Redis CPU was 25% and cache miss rate for catalog:item:* was 95% (baseline 2%).",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ]
+        },
+        {
+          "id": "c6",
+          "text": "Traffic was 12x normal at 09:00 UTC, attributed to a Black Friday marketing email blast.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-1"
+          ],
+          "measurement": {
+            "service": "catalog-svc",
+            "metric": "traffic",
+            "value": 12,
+            "unit": "x normal",
+            "window": "09:00 UTC"
+          }
+        },
+        {
+          "id": "c7",
+          "text": "Logs show the last cache hit at 08:59:58, first cache miss plus DB query at 09:00:00, and DB connection pool at ceiling with queries queueing at 09:00:02.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-2"
+          ]
+        },
+        {
+          "id": "c8",
+          "text": "A nightly job pre-warmed homepage catalog cache with TTL=7h at 02:00, so all keys would expire simultaneously at 09:00; no per-key locking was present, and every miss triggers a fresh DB query.",
+          "kind": "observed",
+          "evidence_ids": [
+            "tool-3"
+          ]
+        }
+      ],
+      "mitigation_plan": [
+        {
+          "action": "Add per-key locking or request coalescing for cache misses to prevent a stampede from hitting the database.",
+          "risk": "May add latency for concurrent misses and requires careful lock timeout handling.",
+          "rollback": "Disable the locking/coalescing feature flag and revert to direct DB queries."
+        },
+        {
+          "action": "Stagger cache TTLs with jitter and avoid synchronized expiry of pre-warmed keys.",
+          "risk": "Changes cache hit patterns and may increase DB load if TTLs are shortened or poorly distributed.",
+          "rollback": "Restore the previous TTL configuration and pre-warm schedule."
+        },
+        {
+          "action": "Pre-warm or refresh cache keys before the expected expiry window and monitor cache miss rate as a leading indicator.",
+          "risk": "Additional pre-warm load on the database and cache.",
+          "rollback": "Disable the pre-warm job and revert to the existing schedule."
+        }
+      ],
+      "missing_information": [
+        "Direct Redis-side evidence confirming simultaneous key expiry at 09:00 UTC.",
+        "Causal trace linking cache misses to Postgres saturation and user-visible 503s.",
+        "Redis logs or runbook evidence for the high miss rate despite normal Redis CPU.",
+        "Deploy or configuration history for catalog-svc to rule out a cache-key or TTL regression.",
+        "Private knowledge retrieval was unavailable, so no runbook evidence was obtained."
+      ]
+    },
+    "engine_version": "shared-investigator-v3",
+    "trace": [
+      {
+        "index": 1,
+        "tool": "get_metrics",
+        "input": {
+          "service": "catalog-svc",
+          "filter": ""
+        },
+        "status": "ok",
+        "observation": "Metrics for catalog-svc (7):\n- catalog-svc.users_affected: 71% — of active users had a 503 or a product page slower than 10s, sustained 09:00–09:05 UTC (5 min)\n- catalog-svc.p99_latency: 15s (baseline 80ms) — exploded at exactly 09:00:00 UTC\n- catalog-svc.503_rate: 8% — intermittent during DB overload\n- postgres.cpu: 100% sustained — lock waits climbing\n- redis.cpu: 25% — looks healthy — the misleading signal\n- redis.cache_miss_rate (catalog:item:*): 95% (baseline 2%) — the smoking gun\n- traffic: 12x normal at 09:00 UTC — Black Friday marketing email blast",
+        "latency_ms": 1
+      },
+      {
+        "index": 2,
+        "tool": "get_logs",
+        "input": {
+          "service": "catalog-svc",
+          "query": "",
+          "limit": 12
+        },
+        "status": "ok",
+        "observation": "Logs for catalog-svc: showing 3 of 3 line(s).\n08:59:58 INFO catalog-svc: last cache hit logged (catalog:item:*)\n09:00:00 WARN catalog-svc: cache miss + DB query (first wave, catalog:item:*)\n09:00:02 ERROR catalog-svc: DB connection pool at ceiling, queries queueing",
+        "latency_ms": 0
+      },
+      {
+        "index": 3,
+        "tool": "get_deploy_history",
+        "input": {
+          "service": "catalog-svc"
+        },
+        "status": "ok",
+        "observation": "Recent changes for catalog-svc:\n- 02:00 (nightly): Nightly job pre-warms homepage catalog cache with TTL=7h. 02:00 + 7h = 09:00 → all keys expire simultaneously. No per-key locking; every miss triggers a fresh DB query.",
+        "latency_ms": 0
+      },
+      {
+        "index": 4,
+        "tool": "search_runbooks",
+        "input": {
+          "query": "cache stampede synchronized TTL expiry connection pool",
+          "limit": 4
+        },
+        "status": "empty",
+        "observation": "Private knowledge retrieval is unavailable for this caller.",
+        "latency_ms": 0
+      }
+    ],
+    "evidence": [
+      {
+        "id": "alert-context",
+        "kind": "user_context",
+        "source": "unverified alert report",
+        "service": "catalog-svc",
+        "observed_at": "2026-12-22T22:21:14.319Z",
+        "available_at": "2026-12-22T22:21:14.319Z",
+        "text": "DB CPU 100%, p99 latency 15s, intermittent 503s, Redis CPU normal but cache miss rate at 95%",
+        "content_hash": "e99f3d7cd4df8f6df15a5424b9ec51448d4ef062acddcddf6702cdb92b83b0c0"
+      },
+      {
+        "id": "tool-1",
+        "kind": "tool_observation",
+        "source": "get_metrics({\"service\":\"catalog-svc\",\"filter\":\"\"})",
+        "service": "catalog-svc",
+        "observed_at": "2026-12-22T22:21:14.319Z",
+        "available_at": "2026-12-22T22:21:14.319Z",
+        "text": "Metrics for catalog-svc (7):\n- catalog-svc.users_affected: 71% — of active users had a 503 or a product page slower than 10s, sustained 09:00–09:05 UTC (5 min)\n- catalog-svc.p99_latency: 15s (baseline 80ms) — exploded at exactly 09:00:00 UTC\n- catalog-svc.503_rate: 8% — intermittent during DB overload\n- postgres.cpu: 100% sustained — lock waits climbing\n- redis.cpu: 25% — looks healthy — the misleading signal\n- redis.cache_miss_rate (catalog:item:*): 95% (baseline 2%) — the smoking gun\n- traffic: 12x normal at 09:00 UTC — Black Friday marketing email blast",
+        "content_hash": "4bc7415b2292681af313a61a0298e8630d186d7408f107717b27cbc6791bbd87"
+      },
+      {
+        "id": "tool-2",
+        "kind": "tool_observation",
+        "source": "get_logs({\"service\":\"catalog-svc\",\"query\":\"\",\"limit\":12})",
+        "service": "catalog-svc",
+        "observed_at": "2026-12-22T22:21:14.319Z",
+        "available_at": "2026-12-22T22:21:14.319Z",
+        "text": "Logs for catalog-svc: showing 3 of 3 line(s).\n08:59:58 INFO catalog-svc: last cache hit logged (catalog:item:*)\n09:00:00 WARN catalog-svc: cache miss + DB query (first wave, catalog:item:*)\n09:00:02 ERROR catalog-svc: DB connection pool at ceiling, queries queueing",
+        "content_hash": "e9910bccbba81d9dffaec8cb61399270cfc1e7e108538e6a8a308e5cf877d141"
+      },
+      {
+        "id": "tool-3",
+        "kind": "tool_observation",
+        "source": "get_deploy_history({\"service\":\"catalog-svc\"})",
+        "service": "catalog-svc",
+        "observed_at": "2026-12-22T22:21:14.319Z",
+        "available_at": "2026-12-22T22:21:14.319Z",
+        "text": "Recent changes for catalog-svc:\n- 02:00 (nightly): Nightly job pre-warms homepage catalog cache with TTL=7h. 02:00 + 7h = 09:00 → all keys expire simultaneously. No per-key locking; every miss triggers a fresh DB query.",
+        "content_hash": "aadfcc226971b34675ad0f2ba03e4716bf26a0f5f6e9ff4c02b1dd08bcf4f8a2"
+      }
+    ],
+    "decisions": [
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "Cache miss rate at 95% is driving database load to 100% CPU, causing p99 latency and intermittent 503s.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No metrics, logs, or deploy history have been retrieved; the alert report is unverified and no causal link between cache misses and DB CPU is confirmed."
+          },
+          {
+            "hypothesis": "A recent deploy or configuration change introduced a cache-key or TTL regression, increasing misses and DB load.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No deploy history or configuration evidence has been retrieved."
+          },
+          {
+            "hypothesis": "A Redis-side issue (eviction, key expiry, or connectivity) is causing the high miss rate despite normal Redis CPU.",
+            "supporting_ids": [
+              "alert-context"
+            ],
+            "refuting_ids": [],
+            "missing": "No Redis metrics, logs, or runbook evidence have been retrieved."
+          }
+        ],
+        "done": false,
+        "tool": "get_metrics",
+        "query": "",
+        "reason": "The only evidence is an unverified alert report. Retrieving all available metrics for catalog-svc is the broadest read-only check to establish whether DB CPU, latency, 503s, and cache miss rate are confirmed and to distinguish cache-driven DB saturation from other causes."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "Cache miss rate at 95% is driving database load to 100% CPU, causing p99 latency and intermittent 503s.",
+            "supporting_ids": [
+              "tool-1"
+            ],
+            "refuting_ids": [],
+            "missing": "No logs or causal trace linking cache misses to DB CPU; the alert report is unverified."
+          },
+          {
+            "hypothesis": "A recent deploy or configuration change introduced a cache-key or TTL regression, increasing misses and DB load.",
+            "supporting_ids": [],
+            "refuting_ids": [],
+            "missing": "No deploy history or configuration evidence has been retrieved."
+          },
+          {
+            "hypothesis": "A Redis-side issue (eviction, key expiry, or connectivity) is causing the high miss rate despite normal Redis CPU.",
+            "supporting_ids": [
+              "tool-1"
+            ],
+            "refuting_ids": [],
+            "missing": "No Redis logs or runbook evidence; Redis CPU is normal but miss cause is unconfirmed."
+          }
+        ],
+        "done": false,
+        "tool": "get_logs",
+        "query": "",
+        "reason": "Metrics confirm 95% cache miss rate, 100% postgres CPU, 15s p99, 8% 503 rate, and 71% users affected, but do not establish why cache misses spiked. Retrieve all catalog-svc logs to distinguish a cache-key/TTL regression or Redis-side issue from a traffic-driven miss surge."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "Cache miss rate at 95% is driving database load to 100% CPU, causing p99 latency and intermittent 503s.",
+            "supporting_ids": [
+              "tool-1",
+              "tool-2"
+            ],
+            "refuting_ids": [],
+            "missing": "No direct causal trace or Redis-side evidence confirming why misses rose; alert report is unverified."
+          },
+          {
+            "hypothesis": "A recent deploy or configuration change introduced a cache-key or TTL regression, increasing misses and DB load.",
+            "supporting_ids": [],
+            "refuting_ids": [],
+            "missing": "No deploy history or configuration evidence has been retrieved."
+          },
+          {
+            "hypothesis": "A Redis-side issue (eviction, key expiry, or connectivity) is causing the high miss rate despite normal Redis CPU.",
+            "supporting_ids": [
+              "tool-1"
+            ],
+            "refuting_ids": [],
+            "missing": "No Redis logs or runbook evidence; Redis CPU is normal but miss cause is unconfirmed."
+          }
+        ],
+        "done": false,
+        "tool": "get_deploy_history",
+        "query": "",
+        "reason": "Deploy history is the highest-value missing check: it distinguishes a cache-key/TTL regression introduced by a recent change from a Redis-side or traffic-driven miss surge, and no deploy evidence has been retrieved yet."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "Synchronized expiry of pre-warmed catalog cache keys at 09:00 UTC caused a cache-miss storm, driving DB CPU to 100%, p99 latency to 15s, and intermittent 503s.",
+            "supporting_ids": [
+              "tool-1",
+              "tool-2",
+              "tool-3"
+            ],
+            "refuting_ids": [],
+            "missing": "No direct causal trace or Redis-side evidence confirming the expiry mechanism; alert report is unverified."
+          },
+          {
+            "hypothesis": "A recent deploy or configuration change introduced a cache-key or TTL regression, increasing misses and DB load.",
+            "supporting_ids": [],
+            "refuting_ids": [],
+            "missing": "No deploy history or configuration evidence has been retrieved."
+          },
+          {
+            "hypothesis": "A Redis-side issue (eviction, key expiry, or connectivity) is causing the high miss rate despite normal Redis CPU.",
+            "supporting_ids": [
+              "tool-1"
+            ],
+            "refuting_ids": [],
+            "missing": "No Redis logs or runbook evidence; Redis CPU is normal but miss cause is unconfirmed."
+          }
+        ],
+        "done": false,
+        "tool": "search_runbooks",
+        "query": "cache stampede synchronized TTL expiry connection pool",
+        "reason": "The deploy history points to synchronized cache expiry at 09:00 UTC, but a runbook check can distinguish whether this is a known cache-stampede pattern versus a Redis-side or deploy regression before concluding."
+      },
+      {
+        "hypotheses": [
+          {
+            "hypothesis": "Synchronized expiry of pre-warmed catalog cache keys at 09:00 UTC caused a cache-miss storm, driving DB CPU to 100%, p99 latency to 15s, and intermittent 503s.",
+            "supporting_ids": [
+              "tool-1",
+              "tool-2",
+              "tool-3"
+            ],
+            "refuting_ids": [],
+            "missing": "No direct causal trace or Redis-side evidence confirming the expiry mechanism; alert report is unverified."
+          },
+          {
+            "hypothesis": "A recent deploy or configuration change introduced a cache-key or TTL regression, increasing misses and DB load.",
+            "supporting_ids": [],
+            "refuting_ids": [],
+            "missing": "No deploy history or configuration evidence has been retrieved."
+          },
+          {
+            "hypothesis": "A Redis-side issue (eviction, key expiry, or connectivity) is causing the high miss rate despite normal Redis CPU.",
+            "supporting_ids": [
+              "tool-1"
+            ],
+            "refuting_ids": [],
+            "missing": "No Redis logs or runbook evidence; Redis CPU is normal but miss cause is unconfirmed."
+          }
+        ],
+        "done": true,
+        "tool": "get_metrics",
+        "query": "",
+        "reason": "Evidence already supports a tentative cache-stampede diagnosis with confirmed customer impact; no further read-only check is needed to distinguish the leading cause from the alternatives."
+      }
+    ],
+    "usage": {
+      "model_calls": 7,
+      "tokens_in": 16280,
+      "tokens_out": 4393,
+      "cost_usd": 0.010155599999999999
+    },
+    "steps": 5,
+    "completed": true,
+    "validation": "corrected",
+    "stop_reason": "model_done",
+    "language": "en"
+  }
+}
