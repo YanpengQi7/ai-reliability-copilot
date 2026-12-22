@@ -90,8 +90,10 @@ export function conclusionEvidence(input: InvestigationInput, trace: TraceStep[]
 export const ClaimSchema = z.object({
   id: z.string(), text: z.string(), kind: z.enum(["observed", "derived", "inference", "hypothesis"]).describe("observed = direct fact; derived = explicit arithmetic over structured measurements; inference = qualitative or policy reasoning; hypothesis = uncertain causal explanation"),
   evidence_ids: z.array(z.string()),
-  measurement: z.object({ service: z.string(), metric: z.string(), value: z.number().finite(), unit: z.string(), window: z.string() }).optional(),
-  derivation: z.object({ operation: z.enum(["complement_percent", "difference"]), operands: z.array(z.string()).min(1).max(2).describe("Evidence IDs with structured measurements, never literal numbers"), value: z.number().finite(), unit: z.string() }).optional(),
+  measurement: z.object({ service: z.string(), metric: z.string(), value: z.number().finite(), unit: z.string(), window: z.string() }).optional()
+    .describe("Copy of the structured measurement object on one cited evidence record: same service, metric, value, unit and window. Omit it when the cited record has no measurement object, even if its text contains numbers."),
+  derivation: z.object({ operation: z.enum(["complement_percent", "difference"]), operands: z.array(z.string()).min(1).max(2).describe("Evidence IDs with structured measurements, never literal numbers"), value: z.number().finite(), unit: z.string() }).optional()
+    .describe("Omit derivation unless every operand is an evidence record with a measurement object."),
 });
 export type Claim = z.infer<typeof ClaimSchema>;
 
