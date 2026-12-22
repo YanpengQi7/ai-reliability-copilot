@@ -67,7 +67,9 @@ Set `ANALYSIS_MODEL` to `provider:model` in `.env.local` and restart. It covers 
 | `anthropic:claude-sonnet-5-6` | `ANTHROPIC_API_KEY`; use Claude 4.5 or later |
 | `ollama:qwen3:8b` | Ollama running with that model pulled |
 
-**Only DeepSeek has been tested with real model calls.** All published results in this repo come from it. For the others, automated tests check the requests this app sends, not the quality of the answers.
+**DeepSeek is the only provider with good results so far.** All published results in this repo come from it. For OpenAI and Anthropic, automated tests check the requests this app sends; no real calls have been made yet.
+
+**`qwen3:8b` runs, but is too weak for investigations.** We ran the five sample scenarios once each with its thinking on and once with it off (2026-12-22, Apple M5 Pro, 41 to 92 seconds per run). In all ten runs it concluded without getting any tool evidence, and it never confirmed a cause. Six runs returned no diagnosis because the answer failed the evidence checks. Use it to try the app offline, and a larger model for real incidents.
 
 For Ollama:
 

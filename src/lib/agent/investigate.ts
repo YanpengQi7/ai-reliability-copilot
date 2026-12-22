@@ -1,4 +1,4 @@
-import { generateText, Output } from "ai";
+import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output, type LanguageModelUsage } from "ai";
 import { z } from "zod";
 import { analysisModel, analysisModelSpec, modelName } from "@/lib/ai";
 import { getScenario } from "@/lib/scenarios";
@@ -7,7 +7,7 @@ import { normalizeUsage, calcCost } from "@/lib/cost";
 import type { TelemetryAdapter } from "./tools";
 import { alertEvidence, conclusionEvidence } from "./evidence";
 import { runInvestigation, INVESTIGATION_ENGINE_VERSION, type InvestigationModel, type InvestigationState } from "./runtime";
-import { DiagnosisValidationError } from "./diagnosisValidation";
+import { AnswerFormatError, DiagnosisValidationError } from "./diagnosisValidation";
 import { presentDiagnosis, withheldDiagnosis } from "./presentation";
 import type { InvestigationInput, InvestigationResult, TraceStep, UsageTotals } from "./types";
 
@@ -30,6 +30,18 @@ export function evidenceTranscript(trace: TraceStep[]): string {
   return ok.length ? ok.map(s => `## [step ${s.index}] ${s.tool}(${JSON.stringify(s.input)})\n${s.observation}`).join("\n\n") : "(no tool evidence was gathered)";
 }
 
+/** Keeps what the model wrote and why it was refused, so the run can ask for one correction. */
+function answerFormatError(error: NoObjectGeneratedError | NoOutputGeneratedError): AnswerFormatError {
+  let answer: unknown = null;
+  try { answer = JSON.parse((NoObjectGeneratedError.isInstance(error) && error.text) || ""); } catch { /* cut off or not JSON */ }
+  let cause: unknown = error.cause;
+  while (cause instanceof Error && !(cause instanceof z.ZodError)) cause = cause.cause;
+  const issues = cause instanceof z.ZodError
+    ? cause.issues.map(issue => ({ path: issue.path.join("."), reason: issue.message }))
+    : [{ path: "", reason: "answer was not complete JSON" }];
+  return new AnswerFormatError(answer, issues, { cause: error });
+}
+
 export async function investigate(opts: InvestigateOptions): Promise<InvestigationResult> {
   const scenario = opts.input.scenarioSlug ? getScenario(opts.input.scenarioSlug) : undefined;
   if (opts.input.scenarioSlug && !scenario) throw new Error("Unknown investigation scenario");
@@ -45,15 +57,24 @@ export async function investigate(opts: InvestigateOptions): Promise<Investigati
   const client: InvestigationModel = opts.modelClient ?? {
     async call<T>(schema: z.ZodType<T>, system: string, prompt: string): Promise<T> {
       opts.abortSignal?.throwIfAborted();
-      const result = await generateText({ model: analysisModel(model), output: Output.object({ schema }), system, prompt,
-        temperature: 0, maxRetries: 0, maxOutputTokens: 3000, abortSignal: opts.abortSignal,
-        providerOptions: { deepseek: { thinking: { type: "disabled" } } } });
-      const tokens = normalizeUsage(result.totalUsage);
-      usage.model_calls++;
-      usage.tokens_in += tokens.tokens_in; usage.tokens_out += tokens.tokens_out;
-      const cost = calcCost(modelName(model), tokens.tokens_in, tokens.tokens_out);
-      usage.cost_usd = usage.cost_usd === null || cost === null ? null : usage.cost_usd + cost;
-      return schema.parse(result.output);
+      const count = (used: LanguageModelUsage | undefined) => {
+        const tokens = normalizeUsage(used);
+        usage.model_calls++;
+        usage.tokens_in += tokens.tokens_in; usage.tokens_out += tokens.tokens_out;
+        const cost = calcCost(modelName(model), tokens.tokens_in, tokens.tokens_out);
+        usage.cost_usd = usage.cost_usd === null || cost === null ? null : usage.cost_usd + cost;
+      };
+      try {
+        const result = await generateText({ model: analysisModel(model), output: Output.object({ schema }), system, prompt,
+          temperature: 0, maxRetries: 0, maxOutputTokens: 3000, abortSignal: opts.abortSignal,
+          providerOptions: { deepseek: { thinking: { type: "disabled" } } } });
+        count(result.totalUsage);
+        return schema.parse(result.output);
+      } catch (error) {
+        if (NoObjectGeneratedError.isInstance(error)) count(error.usage); // refused answers are billed too
+        else if (!NoOutputGeneratedError.isInstance(error)) throw error;
+        throw answerFormatError(error);
+      }
     },
   };
   let state: InvestigationState | undefined;

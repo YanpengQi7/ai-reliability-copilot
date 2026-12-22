@@ -3,7 +3,7 @@ import { checkClaims, type EvidenceItem } from "./evidence";
 
 export type DiagnosisIssue = {
   path: string;
-  category: "invalid_claim" | "unknown_cause_reference" | "unsupported_conclusion" | "inconsistent_uncertainty";
+  category: "invalid_format" | "invalid_claim" | "unknown_cause_reference" | "unsupported_conclusion" | "inconsistent_uncertainty";
   reason: string;
 };
 
@@ -34,8 +34,17 @@ export function checkDiagnosis(diagnosis: Diagnosis, evidence: EvidenceItem[]): 
   return issues;
 }
 
+/** The model answered, but not in the required format. Thrown by model clients. */
+export class AnswerFormatError extends Error {
+  constructor(readonly answer: unknown, readonly issues: { path: string; reason: string }[], options?: ErrorOptions) {
+    super("Model answer did not match the required format.", options);
+    this.name = "AnswerFormatError";
+  }
+}
+
 export class DiagnosisValidationError extends Error {
-  constructor(readonly diagnosis: Diagnosis, readonly issues: DiagnosisIssue[]) {
+  /** `diagnosis` is null when the answer did not even have the required format. */
+  constructor(readonly diagnosis: Diagnosis | null, readonly issues: DiagnosisIssue[]) {
     // Error messages may enter public logs. Never embed model output or source content.
     super(`Diagnosis failed evidence integrity validation (${issues.length} issues).`);
     this.name = "DiagnosisValidationError";

@@ -3,6 +3,7 @@
 // Provider messages can contain account details, so the client only gets the
 // fixed text below. The original error still goes to the server log.
 import { APICallError, NoObjectGeneratedError, NoOutputGeneratedError, RetryError } from "ai";
+import { AnswerFormatError } from "./agent/diagnosisValidation";
 import { apiError } from "./http";
 
 export type ProviderFailure = { status: number; code: string; message: string };
@@ -23,7 +24,7 @@ const BALANCE = /insufficient[ _]balance|insufficient_quota|credit balance is to
 /** Returns null when the error did not come from the model call. */
 export function classifyProviderFailure(error: unknown): ProviderFailure | null {
   if (RetryError.isInstance(error)) return classifyProviderFailure(error.lastError);
-  if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) return FAILURES.output;
+  if (error instanceof AnswerFormatError || NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) return FAILURES.output;
   if (!APICallError.isInstance(error)) return null;
   const status = error.statusCode;
   if (status === undefined) return FAILURES.unreachable;

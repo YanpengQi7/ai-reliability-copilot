@@ -4,7 +4,7 @@ import { DIAGNOSIS_PROMPT, PLANNER_PROMPT, REPAIR_PROMPT } from "./diagnosisProm
 import { assertEvidenceAt, conclusionEvidence, formatEvidence, mergeEvidence, type EvidenceItem } from "./evidence";
 import { dispatchTool, type DispatchContext, type TelemetryAdapter } from "./tools";
 import { Scratchpad } from "./state";
-import { checkDiagnosis, DiagnosisValidationError } from "./diagnosisValidation";
+import { AnswerFormatError, checkDiagnosis, DiagnosisValidationError } from "./diagnosisValidation";
 import type { InvestigationInput, TraceStep } from "./types";
 
 export const INVESTIGATION_ENGINE_VERSION = "shared-investigator-v3";
@@ -92,16 +92,24 @@ export async function runInvestigation(opts: RuntimeOptions): Promise<Investigat
   const limitations = state.trace.filter(s => s.status !== "ok" || s.reason === "observation_budget");
   const conclusionInput = { alert: opts.alert, evidence: formatEvidence(state.evidence), language, stop_reason: state.stop_reason,
     limitations: promptTrace(limitations), ...(opts.useState !== false ? { hypotheses: state.decisions.at(-1)?.hypotheses } : {}) };
-  const diagnosis = DiagnosisSchema.parse(await opts.model.call(DiagnosisSchema, DIAGNOSIS_PROMPT, JSON.stringify(conclusionInput), "generation"));
-  opts.abortSignal?.throwIfAborted();
-  const issues = checkDiagnosis(diagnosis, state.evidence);
-  if (!issues.length) return { ...state, diagnosis, corrected: false };
-  const rejection = new DiagnosisValidationError(diagnosis, issues);
+  let rejection: DiagnosisValidationError, rejected: unknown;
+  try {
+    const diagnosis = DiagnosisSchema.parse(await opts.model.call(DiagnosisSchema, DIAGNOSIS_PROMPT, JSON.stringify(conclusionInput), "generation"));
+    opts.abortSignal?.throwIfAborted();
+    const issues = checkDiagnosis(diagnosis, state.evidence);
+    if (!issues.length) return { ...state, diagnosis, corrected: false };
+    rejection = new DiagnosisValidationError(diagnosis, issues);
+    rejected = diagnosis;
+  } catch (error) {
+    if (!(error instanceof AnswerFormatError) || !opts.repairInvalid) throw error;
+    rejection = new DiagnosisValidationError(null, error.issues.map(issue => ({ ...issue, category: "invalid_format" })));
+    rejected = error.answer;
+  }
   if (!opts.repairInvalid) throw rejection;
   let repaired: Diagnosis;
   try {
     repaired = DiagnosisSchema.parse(await opts.model.call(DiagnosisSchema, REPAIR_PROMPT,
-      JSON.stringify({ ...conclusionInput, rejected_diagnosis: diagnosis, validation_errors: issues }), "generation"));
+      JSON.stringify({ ...conclusionInput, rejected_diagnosis: rejected, validation_errors: rejection.issues }), "generation"));
   } catch {
     opts.abortSignal?.throwIfAborted();
     throw rejection;

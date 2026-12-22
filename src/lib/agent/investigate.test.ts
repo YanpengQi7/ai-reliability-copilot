@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 vi.mock("ai", async original => ({ ...await original<typeof import("ai")>(), generateText: vi.fn() }));
 vi.mock("@/lib/ai", () => ({ analysisModelSpec: () => "test-model", modelName: (spec: string) => spec, analysisModel: vi.fn(() => "test-model") }));
-import { generateText } from "ai";
+import { generateText, NoObjectGeneratedError, NoOutputGeneratedError } from "ai";
 import { investigate } from "./investigate";
 import { evidenceItem } from "./evidence";
 import { DiagnosisSchema, type Diagnosis } from "./diagnosis";
@@ -28,6 +28,30 @@ describe("production shared investigator", () => {
     expect(result.analysis.root_causes).toEqual([]);
     expect(result.diagnosis).toEqual(diagnosis);
     for (const [args] of vi.mocked(generateText).mock.calls) expect(args).toMatchObject({ temperature: 0, maxRetries: 0 });
+  });
+  const claim = { id: "c1", kind: "observation", text: "Errors reported", evidence_ids: ["alert-context"] };
+  function malformed() {
+    const answer = { ...diagnosis, claims: [claim, claim] };
+    const cause = DiagnosisSchema.safeParse(answer).error;
+    return new NoObjectGeneratedError({ message: "bad", cause: new Error("invalid", { cause }), text: JSON.stringify(answer), response: {} as never, usage: { inputTokens: 1, outputTokens: 1 } as never, finishReason: "stop" });
+  }
+  it("asks for one correction when the diagnosis has the wrong format", async () => {
+    vi.mocked(generateText).mockResolvedValueOnce({ output: plan(true), totalUsage: { inputTokens: 1, outputTokens: 1 } } as never)
+      .mockRejectedValueOnce(malformed())
+      .mockResolvedValueOnce({ output: diagnosis, totalUsage: { inputTokens: 1, outputTokens: 1 } } as never);
+    const result = await investigate({ input: { service: "checkout", raw_context: "" } });
+    expect(result.validation).toBe("corrected");
+    expect(result.usage).toMatchObject({ model_calls: 3, tokens_in: 3 });
+    const sent = JSON.parse(vi.mocked(generateText).mock.calls[2][0].prompt as string);
+    expect(sent.rejected_diagnosis.claims).toHaveLength(2);
+    expect(sent.validation_errors.length).toBeGreaterThan(0);
+  });
+  it("returns only the evidence when the correction is unusable too", async () => {
+    vi.mocked(generateText).mockResolvedValueOnce({ output: plan(true), totalUsage: { inputTokens: 1, outputTokens: 1 } } as never)
+      .mockRejectedValueOnce(malformed()).mockRejectedValueOnce(new NoOutputGeneratedError());
+    const result = await investigate({ input: { service: "checkout", raw_context: "" } });
+    expect(result).toMatchObject({ validation: "withheld", completed: false });
+    expect(result.evidence?.length).toBeGreaterThan(0);
   });
   it("does not conclude or retry after cancellation", async () => {
     const controller = new AbortController(), cancellation = new Error("request cancelled");

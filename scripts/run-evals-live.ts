@@ -174,7 +174,7 @@ async function runOne(arm: string, fault: Fault, repeat: number, at: string): Pr
   } catch (error) {
     if (error instanceof BudgetError) throw error;
     row.outcome = error instanceof DiagnosisValidationError ? "withheld" : "error";
-    if (error instanceof DiagnosisValidationError) row.rejected = { claims: error.diagnosis.claims, evidence: (state?.evidence ?? []).map(e => ({ id: e.id, measurement: e.measurement })) };
+    if (error instanceof DiagnosisValidationError) row.rejected = { claims: error.diagnosis?.claims ?? [], evidence: (state?.evidence ?? []).map(e => ({ id: e.id, measurement: e.measurement })) };
     row.error = error instanceof DiagnosisValidationError ? error.issues.map(i => `${i.path}: ${i.reason}`).join("; ") : String(error).slice(0, 200);
   }
   Object.assign(row, { ms: Date.now() - started, usd: meter.usd, calls: meter.calls, steps: state?.steps ?? 0, stop: state?.stop_reason,
