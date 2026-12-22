@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { analysisModelSpec, modelConfigProblem } from "@/lib/ai";
 import { hasSupabase } from "@/lib/db";
 import { supabaseAdmin } from "@/lib/supabase";
 import { createRequestContext, safeErrorDetail } from "@/lib/observability";
@@ -14,7 +15,7 @@ const DB_TIMEOUT_MS = 3_000;
 
 /**
  * Readiness probe. Returns 200 only if:
- *   - Required env vars are present (DEEPSEEK_API_KEY, Supabase URL + service key)
+ *   - Required env vars are present (key for the configured model, Supabase URL + service key)
  *   - Supabase Postgres responds within the timeout
  *
  * Use /api/livez for a dependency-free process liveness probe.
@@ -24,7 +25,9 @@ export async function GET(req: Request) {
   const started = Date.now();
   const checks: Record<string, { ok: boolean; detail?: string }> = {};
 
-  checks.deepseek_key = { ok: Boolean(process.env.DEEPSEEK_API_KEY) };
+  // Settings only: this does not call the provider, so an empty account still passes.
+  const modelProblem = modelConfigProblem();
+  checks.model_config = { ok: !modelProblem, detail: modelProblem?.message ?? analysisModelSpec() };
   checks.supabase_env = { ok: hasSupabase() };
 
   if (checks.supabase_env.ok) {

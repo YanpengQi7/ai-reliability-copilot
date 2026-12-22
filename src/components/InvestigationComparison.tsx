@@ -1,3 +1,4 @@
+import { formatCost } from "@/lib/cost";
 import { useEffect, useRef, useState } from "react";
 import type { InvestigationResult } from "@/lib/agent/types";
 import type { Locale } from "@/lib/i18n/messages";
@@ -70,7 +71,7 @@ export function InvestigationComparison({ previous, current, previousContext, cu
     [labels.steps, String(previous.steps), String(current.steps)],
     [labels.evidence, String(previous.evidence?.length ?? 0), String(current.evidence?.length ?? 0)],
     [labels.calls, String(previous.usage.model_calls), String(current.usage.model_calls)],
-    [labels.cost, `$${previous.usage.cost_usd.toFixed(5)}`, `$${current.usage.cost_usd.toFixed(5)}`],
+    [labels.cost, formatCost(previous.usage.cost_usd, labels.unknown), formatCost(current.usage.cost_usd, labels.unknown)],
   ];
   const beforeHypotheses = previous.diagnosis.root_causes.map(item => item.hypothesis);
   const afterHypotheses = current.diagnosis.root_causes.map(item => item.hypothesis);

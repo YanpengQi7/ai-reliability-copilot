@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { modelConfigProblem } from "@/lib/ai";
 import { investigate } from "@/lib/agent/investigate";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
 import { requestHasIncidentDataAccess } from "@/lib/incidentAccess";
@@ -8,6 +9,7 @@ import { LiveTelemetryAdapter } from "@/lib/telemetry/liveAdapter";
 import { apiError } from "@/lib/http";
 import { INPUT_LIMITS, readJsonBody, redactSensitiveValue } from "@/lib/requestSafety";
 import { createRequestContext, safeErrorDetail } from "@/lib/observability";
+import { providerErrorResponse } from "@/lib/providerError";
 import { classifyProviderDeadlineFailure, createProviderDeadline } from "@/lib/providerDeadline";
 
 export const runtime = "nodejs";
@@ -33,8 +35,9 @@ const InputSchema = z.object({
 
 export async function POST(req: NextRequest) {
   const ctx = createRequestContext(req, "investigate");
-  if (!process.env.DEEPSEEK_API_KEY) {
-    return ctx.response(apiError(503, "MISSING_API_KEY", "DEEPSEEK_API_KEY is not configured on the server.", { requestId: ctx.requestId }));
+  const configProblem = modelConfigProblem();
+  if (configProblem) {
+    return ctx.response(apiError(503, configProblem.code, configProblem.message, { requestId: ctx.requestId }));
   }
   // Agentic runs make several model calls — keep the demo limit tight.
   const rl = await rateLimit(clientKey(req), { max: 3, windowMs: 60_000, namespace: "investigate", abortSignal: req.signal });
@@ -102,6 +105,6 @@ export async function POST(req: NextRequest) {
       return ctx.response(apiError(503, "TELEMETRY_MISCONFIGURED", "Live telemetry is misconfigured on the server. Check the server logs.", { requestId: ctx.requestId }));
     }
     ctx.log("error", "investigation_failed", { error: detail });
-    return ctx.response(apiError(502, "INVESTIGATION_FAILED", "Investigation provider failed. Please try again.", { requestId: ctx.requestId }));
+    return ctx.response(providerErrorResponse(err, { status: 502, code: "INVESTIGATION_FAILED", message: "Investigation failed. Please try again." }, ctx.requestId));
   }
 }

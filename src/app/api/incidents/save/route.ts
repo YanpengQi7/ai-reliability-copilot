@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AnalysisSchema } from "@/lib/schema";
 import { supabaseAdmin } from "@/lib/supabase";
 import { hasSupabase } from "@/lib/db";
-import { ANALYSIS_MODEL } from "@/lib/ai";
+import { analysisModelSpec, modelName } from "@/lib/ai";
 import { DEFAULT_PROMPT_VERSION } from "@/lib/prompts";
 import { embed, buildSignature } from "@/lib/embeddings";
 import { retrieveContext, recordRetrievedChunks } from "@/lib/kb";
@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
     .insert(buildAnalysisRecord({
       incidentId: inc.id,
       analysis: input.analysis,
-      model: ANALYSIS_MODEL,
+      model: modelName(analysisModelSpec()),
       promptVersion: input.prompt_version ?? DEFAULT_PROMPT_VERSION,
       outputLanguage: input.output_language ?? "en",
       latencyMs: input.latency_ms,

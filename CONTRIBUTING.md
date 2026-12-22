@@ -16,7 +16,7 @@ For a substantial change, open an issue first so we can agree on the problem and
 1. Use Node.js 22 or later.
 2. Fork the repository and create a branch for your change.
 3. Run `npm ci` and copy `.env.local.example` to `.env.local`.
-4. Add `DEEPSEEK_API_KEY` to use analysis features. Supabase is optional for local exploration; configure it for persistence and archive features.
+4. Add `DEEPSEEK_API_KEY`, or [choose another model](./docs/self-hosting.md#choose-a-model), to use analysis features. Supabase is optional for local exploration; configure it for persistence and archive features.
 5. Start the app with `npm run dev`.
 
 Before opening a pull request, run the checks relevant to your change. `npm run lint` and `npm run build` cover broad application issues; the repository CI also runs type checks and its offline checks. Changes to prompts, scenarios, or evaluation behavior should include the corresponding evaluation artifacts or an explanation of what remains unverified.

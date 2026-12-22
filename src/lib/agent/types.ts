@@ -41,7 +41,7 @@ export type UsageTotals = {
   model_calls: number;
   tokens_in: number;
   tokens_out: number;
-  cost_usd: number;
+  cost_usd: number | null; // null = no list price for this model
 };
 
 export type InvestigationResult = {

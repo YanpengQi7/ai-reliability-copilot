@@ -12,6 +12,10 @@ const MODEL_PRICING: Record<string, { input_per_M: number; output_per_M: number 
   "deepseek-reasoner": { input_per_M: 0.55, output_per_M: 2.19 },
   "gpt-4o-mini": { input_per_M: 0.15, output_per_M: 0.60 },
   "gpt-4.1-mini": { input_per_M: 0.40, output_per_M: 1.60 },
+  // Anthropic list prices as of 2026-12-10. Haiku 5.5 costs more for prompts over 100K tokens.
+  "claude-opus-5-6": { input_per_M: 4, output_per_M: 20 },
+  "claude-sonnet-5-6": { input_per_M: 2, output_per_M: 10 },
+  "claude-haiku-5-5": { input_per_M: 0.10, output_per_M: 0.50 },
 };
 
 /**
@@ -44,4 +48,9 @@ export function normalizeUsage(usage: AnyUsage): { tokens_in: number; tokens_out
     tokens_in: usage.inputTokens ?? usage.promptTokens ?? 0,
     tokens_out: usage.outputTokens ?? usage.completionTokens ?? 0,
   };
+}
+
+/** Unknown stays unknown; showing $0 would be wrong. */
+export function formatCost(cost: number | null, unknown: string): string {
+  return cost === null ? unknown : `$${cost.toFixed(5)}`;
 }

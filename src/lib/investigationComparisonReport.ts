@@ -95,7 +95,7 @@ export function buildInvestigationComparisonMarkdown(previous: InvestigationComp
     `- **${labels.evidenceCount}:** ${item.result.evidence_count}`,
     `- **${labels.modelCalls}:** ${item.result.model_calls}`,
     `- **${labels.tokens}:** ${item.result.tokens_in} / ${item.result.tokens_out}`,
-    `- **${labels.cost}:** ${item.result.cost_usd.toFixed(5)}`,
+    `- **${labels.cost}:** ${item.result.cost_usd?.toFixed(5) ?? labels.unknown}`,
     "", `### ${labels.summary}`, "", item.result.summary, "",
   ];
   const listDiff = (label: string, diff: { added: string[]; removed: string[] }) => [

@@ -35,7 +35,7 @@ npm run dev
 
 Open [localhost:3000/investigate](http://localhost:3000/investigate) and choose **View recorded run**. This works without an API key.
 
-To investigate your own incidents, run `cp .env.local.example .env.local`, add a `DEEPSEEK_API_KEY` and restart. Saving incidents also needs Supabase; see [self-hosting](./docs/self-hosting.md).
+To investigate your own incidents, run `cp .env.local.example .env.local`, add a `DEEPSEEK_API_KEY` and restart. To use OpenAI, Anthropic or a local Ollama model instead, see [choose a model](./docs/self-hosting.md#choose-a-model). Saving incidents also needs Supabase; see [self-hosting](./docs/self-hosting.md).
 
 ## Connect live telemetry
 

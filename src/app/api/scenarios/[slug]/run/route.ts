@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { generateObject } from "ai";
 import { AnalysisSchema } from "@/lib/schema";
-import { deepseek, ANALYSIS_MODEL } from "@/lib/ai";
+import { analysisModel, analysisModelSpec, modelConfigProblem, modelName } from "@/lib/ai";
 import { getSystemPrompt, buildUserPrompt } from "@/lib/prompts";
 import { SCENARIOS } from "@/lib/scenarios";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -12,6 +12,7 @@ import { embed, buildSignature } from "@/lib/embeddings";
 import { retrieveContext, formatChunksForPrompt, recordRetrievedChunks } from "@/lib/kb";
 import { apiError } from "@/lib/http";
 import { createRequestContext, safeErrorDetail } from "@/lib/observability";
+import { providerErrorResponse } from "@/lib/providerError";
 import { classifyProviderDeadlineFailure, createProviderDeadline, PROVIDER_TIMEOUT_MS } from "@/lib/providerDeadline";
 import { buildAnalysisRecord } from "@/lib/analysisRecord";
 import { buildIncidentRecord } from "@/lib/incidentRecord";
@@ -30,8 +31,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return ctx.response(apiError(400, "VALIDATION_ERROR", options.message, { requestId: ctx.requestId }));
   }
   const { version, language } = options;
-  if (!process.env.DEEPSEEK_API_KEY) {
-    return ctx.response(apiError(503, "MISSING_API_KEY", "DEEPSEEK_API_KEY not set", { requestId: ctx.requestId }));
+  const spec = analysisModelSpec();
+  const configProblem = modelConfigProblem(spec);
+  if (configProblem) {
+    return ctx.response(apiError(503, configProblem.code, configProblem.message, { requestId: ctx.requestId }));
   }
   if (!hasSupabase()) {
     return ctx.response(apiError(503, "DB_UNCONFIGURED", "Supabase not configured", { requestId: ctx.requestId }));
@@ -56,7 +59,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     retrieved = await retrieveContext(queryText, { limit: 5, abortSignal: deadline.signal });
     const internal_context = formatChunksForPrompt(retrieved.chunks);
     const result = await generateObject({
-      model: deepseek(ANALYSIS_MODEL),
+      model: analysisModel(spec),
       schema: AnalysisSchema,
       system: getSystemPrompt(version),
       prompt: buildUserPrompt({
@@ -81,10 +84,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     if (failure === "timed_out") {
       return ctx.response(apiError(504, "ANALYSIS_TIMEOUT", `Analysis timed out after ${PROVIDER_TIMEOUT_MS / 1000}s.`, { requestId: ctx.requestId }));
     }
-    return ctx.response(apiError(502, "LLM_ERROR", "Analysis provider failed. Please try again.", { requestId: ctx.requestId }));
+    return ctx.response(providerErrorResponse(err, { status: 502, code: "LLM_ERROR", message: "Analysis provider failed. Please try again." }, ctx.requestId));
   }
   const latency = Date.now() - started;
-  const cost_usd = calcCost(ANALYSIS_MODEL, tokens_in, tokens_out);
+  const cost_usd = calcCost(modelName(spec), tokens_in, tokens_out);
 
   const sb = supabaseAdmin();
   const signature = buildSignature({
@@ -130,7 +133,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     buildAnalysisRecord({
       incidentId: inc.id,
       analysis: object,
-      model: ANALYSIS_MODEL,
+      model: modelName(spec),
       promptVersion: version,
       outputLanguage: language,
       latencyMs: latency,

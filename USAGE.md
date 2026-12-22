@@ -23,7 +23,7 @@
 
 | 需要什么 | 哪里拿 | 必需？ |
 |---|---|---|
-| **DeepSeek API key** | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) | ✅ 必需，每次分析 ~$0.002 |
+| **DeepSeek API key** | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) | ✅ 默认必需，每次分析 ~$0.002；也可以[改用 OpenAI、Anthropic 或本地 Ollama](./docs/self-hosting.md#choose-a-model) |
 | **Supabase 项目** | [supabase.com/dashboard](https://supabase.com/dashboard)（free tier 够用） | ✅ 必需，存事故/分析/eval |
 | **OpenAI API key** | [platform.openai.com](https://platform.openai.com/api-keys) | ⭕ 可选，启用后语义检索准很多（~$0.10/月） |
 
@@ -410,7 +410,7 @@ claude mcp add --transport http ai-reliability \
 
 | 谁能看到什么 |  |
 |---|---|
-| **LLM provider (DeepSeek / OpenAI)** | 看到你贴的事故内容 + KB 检索到的片段。**不要贴 PII / 客户数据 / 密钥**。 |
+| **LLM provider（默认 DeepSeek，取决于 `ANALYSIS_MODEL`）** | 看到你贴的事故内容 + KB 检索到的片段。**不要贴 PII / 客户数据 / 密钥**。 |
 | **你的 Supabase 数据库** | 全部数据，包括 raw_context、embedding。schema 会启用 RLS 并撤销 `public`、`anon`、`authenticated` 角色的表访问；服务端 `service_role` 客户端绕过 RLS。当前服务端数据访问不是按用户隔离的，多租户上线前需要增加身份验证和租户级授权。 |
 | **Vercel logs** | 看到 API 请求路径 + status code，**不看到 body**。 |
 

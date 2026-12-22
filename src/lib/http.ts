@@ -49,6 +49,16 @@ export function invalidJson(): Response {
   return apiError(400, "INVALID_JSON", "Body must be JSON");
 }
 
+/** The message from an error body that is already text, as `useObject` reports it. */
+export function apiErrorText(text: string): string {
+  try {
+    const body = JSON.parse(text) as Partial<ApiErrorBody> | null;
+    return typeof body?.message === "string" ? body.message : text;
+  } catch {
+    return text;
+  }
+}
+
 export async function readApiError(res: Response, fallback: string): Promise<string> {
   const requestId = res.headers.get("x-request-id");
   let message = fallback;

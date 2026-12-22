@@ -108,6 +108,7 @@ async function scoreRow(
   const r = await investigate({
     input: { service: scenario.service, symptoms: scenario.symptoms, raw_context: scenario.context, scenarioSlug: scenario.slug },
     language,
+    model: ANALYSIS_MODEL,
   });
   const trace = evidenceTranscript(r.trace);
   const scores = await judgeWithGrounding({ analysis: r.analysis, scenario: gt, trace });
@@ -117,7 +118,7 @@ async function scoreRow(
     dims: Object.fromEntries(CORE_DIMS.map((d) => [d, scores[d].score])) as Record<RubricDim, number>,
     grounding: scores.evidence_grounding.score,
     severity_correct: r.analysis.severity === scenario.expected_severity,
-    tokens_in: r.usage.tokens_in, tokens_out: r.usage.tokens_out, cost_usd: r.usage.cost_usd,
+    tokens_in: r.usage.tokens_in, tokens_out: r.usage.tokens_out, cost_usd: r.usage.cost_usd ?? 0,
     model_calls: r.usage.model_calls, tool_calls: r.trace.filter((s) => s.status === "ok").length,
   };
 }

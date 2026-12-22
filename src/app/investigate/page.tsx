@@ -13,6 +13,7 @@ import type { Diagnosis } from "@/lib/agent/diagnosis";
 import type { InvestigationAnalysis } from "@/lib/agent/presentation";
 import type { InvestigationResult, TraceStep } from "@/lib/agent/types";
 import { readApiError } from "@/lib/http";
+import { formatCost } from "@/lib/cost";
 import { useLocale } from "@/lib/i18n/client";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { buildInvestigationEvidenceIndex, type InvestigationEvidenceIndex } from "@/lib/investigationEvidence";
@@ -43,7 +44,7 @@ const LABELS = {
     kinds: { observed: "Observed", derived: "Derived", inference: "Inference", hypothesis: "Hypothesis" },
     conclusion: { supported: "Supported", tentative: "Tentative", insufficient_evidence: "Insufficient evidence" },
     corrected: "The first draft failed the evidence checks. This diagnosis was corrected once and passed them.", withheld: "The diagnosis failed the evidence checks and could not be corrected, so it is not shown. Review the collected evidence below or run again.",
-    complete: "Completed", partial: "Incomplete investigation", stopReason: "Stopped because", steps: "Investigation steps", calls: "Model calls", toolCalls: "Successful reads", tokens: "Tokens", cost: "Cost",
+    complete: "Completed", partial: "Incomplete investigation", stopReason: "Stopped because", steps: "Investigation steps", calls: "Model calls", toolCalls: "Successful reads", tokens: "Tokens", cost: "Cost", unknownCost: "unknown", seeRecording: "View a recorded run instead",
     statuses: { ok: "Read succeeded", empty: "No data", refused: "Refused", error: "Read failed" },
   },
   zh: {
@@ -58,7 +59,7 @@ const LABELS = {
     kinds: { observed: "观察", derived: "计算", inference: "推断", hypothesis: "假设" },
     conclusion: { supported: "有证据支持", tentative: "暂定", insufficient_evidence: "证据不足" },
     corrected: "初稿未通过证据校验；当前诊断经过一次修正后已通过。", withheld: "诊断未通过证据校验，且修正未成功，因此不予显示。请查看下方已收集的证据，或重新调查。",
-    complete: "已完成", partial: "调查未完成", stopReason: "停止原因", steps: "调查步骤", calls: "模型调用", toolCalls: "成功读取", tokens: "Token", cost: "费用",
+    complete: "已完成", partial: "调查未完成", stopReason: "停止原因", steps: "调查步骤", calls: "模型调用", toolCalls: "成功读取", tokens: "Token", cost: "费用", unknownCost: "未知", seeRecording: "改看已录制的调查",
     statuses: { ok: "读取成功", empty: "无数据", refused: "已拒绝", error: "读取失败" },
   },
 };
@@ -229,6 +230,7 @@ export default function InvestigatePage() {
   const [maxSteps, setMaxSteps] = useState(8);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [runFailed, setRunFailed] = useState(false);
   const [snapshot, setSnapshot] = useState<{ result: InvestigationResult; context: InvestigationReportContext; runId: number; recordedAt?: string } | null>(null);
   const [previousSnapshot, setPreviousSnapshot] = useState<{ result: InvestigationResult; context: InvestigationReportContext; runId: number; recordedAt?: string } | null>(null);
   const [stopped, setStopped] = useState(false);
@@ -246,6 +248,7 @@ export default function InvestigatePage() {
     abortRef.current = controller;
     const runId = ++runIdRef.current;
     setError(null);
+    setRunFailed(false);
     setStopped(false);
     try {
       const res = await fetch(`/recordings/${recordedSlug}.json`, { signal: controller.signal });
@@ -275,6 +278,7 @@ export default function InvestigatePage() {
 
   async function run() {
     if (mode === "custom" && importBusy) {
+      setRunFailed(false);
       setError(labels.finishImport);
       return;
     }
@@ -284,6 +288,7 @@ export default function InvestigatePage() {
       const prepared = prepareIncidentSubmission({ ...customInput, output_language: lang });
       if (!prepared.ok) {
         const fieldName = prepared.field === "raw_context" ? labels.contextField : prepared.field === "title" ? labels.titleField : prepared.field === "service" ? labels.serviceField : labels.symptomsField;
+        setRunFailed(false);
         setError(`${fieldName} ${prepared.error === "too_long" ? labels.inputTooLong : labels.inputTooShort} (${prepared.limit} ${labels.characters}).`);
         return;
       }
@@ -301,6 +306,7 @@ export default function InvestigatePage() {
     if (snapshot && !snapshot.recordedAt) setPreviousSnapshot(snapshot);
     setLoading(true);
     setError(null);
+    setRunFailed(false);
     setStopped(false);
     try {
       const res = await fetch("/api/investigate", {
@@ -311,7 +317,7 @@ export default function InvestigatePage() {
       });
       if (!res.ok) {
         const message = await readApiError(res, labels.failed);
-        if (abortRef.current === controller && !controller.signal.aborted) setError(message);
+        if (abortRef.current === controller && !controller.signal.aborted) { setError(message); setRunFailed(true); }
         return;
       }
       const response = await res.json() as InvestigationResult;
@@ -405,7 +411,13 @@ export default function InvestigatePage() {
           </div>
         )}
         {stopped && <p role="status" className="mb-6 text-sm text-neutral-400">{snapshot ? labels.stoppedWithPrevious : labels.stopped}</p>}
-        {error && <div role="alert" className="mb-6 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">{error}</div>}
+        {error && <div role="alert" className="mb-6 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
+          {error}
+          {runFailed && <button type="button" className="mt-2 block underline" onClick={() => {
+            const recorded = hasRecording ? slug : RECORDED_SCENARIOS[0];
+            setMode("scenario"); setSlug(recorded); void showRecording(recorded);
+          }}>{labels.seeRecording}</button>}
+        </div>}
 
         {result && snapshot && (
           <div className="flex flex-col gap-6">
@@ -418,7 +430,7 @@ export default function InvestigatePage() {
               <span>{labels.calls}: <b className="text-neutral-200">{result.usage.model_calls}</b></span>
               <span>{labels.toolCalls}: <b className="text-neutral-200">{result.trace.filter((s) => s.status === "ok").length}</b></span>
               <span>{labels.tokens}: <b className="text-neutral-200">{result.usage.tokens_in}/{result.usage.tokens_out}</b></span>
-              <span>{labels.cost}: <b className="text-neutral-200">${result.usage.cost_usd.toFixed(5)}</b></span>
+              <span>{labels.cost}: <b className="text-neutral-200">{formatCost(result.usage.cost_usd, labels.unknownCost)}</b></span>
               <span className={result.completed ? "text-emerald-300" : "font-medium text-amber-300"}>{result.completed ? labels.complete : labels.partial}</span>
             </div>
 

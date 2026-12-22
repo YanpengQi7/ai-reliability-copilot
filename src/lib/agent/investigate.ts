@@ -1,6 +1,6 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { deepseek, ANALYSIS_MODEL } from "@/lib/ai";
+import { analysisModel, analysisModelSpec, modelName } from "@/lib/ai";
 import { getScenario } from "@/lib/scenarios";
 import type { OutputLanguage } from "@/lib/prompts";
 import { normalizeUsage, calcCost } from "@/lib/cost";
@@ -34,7 +34,7 @@ export async function investigate(opts: InvestigateOptions): Promise<Investigati
   const scenario = opts.input.scenarioSlug ? getScenario(opts.input.scenarioSlug) : undefined;
   if (opts.input.scenarioSlug && !scenario) throw new Error("Unknown investigation scenario");
   const input = { ...opts.input, service: scenario?.service ?? opts.input.service, symptoms: opts.input.symptoms || scenario?.symptoms };
-  const language = opts.language ?? "en", model = opts.model ?? ANALYSIS_MODEL;
+  const language = opts.language ?? "en", model = opts.model ?? analysisModelSpec();
   const at = opts.alertAt ?? new Date().toISOString();
   const alert = {
     service: input.service || "unknown",
@@ -45,13 +45,14 @@ export async function investigate(opts: InvestigateOptions): Promise<Investigati
   const client: InvestigationModel = opts.modelClient ?? {
     async call<T>(schema: z.ZodType<T>, system: string, prompt: string): Promise<T> {
       opts.abortSignal?.throwIfAborted();
-      const result = await generateText({ model: deepseek(model), output: Output.object({ schema }), system, prompt,
+      const result = await generateText({ model: analysisModel(model), output: Output.object({ schema }), system, prompt,
         temperature: 0, maxRetries: 0, maxOutputTokens: 3000, abortSignal: opts.abortSignal,
         providerOptions: { deepseek: { thinking: { type: "disabled" } } } });
       const tokens = normalizeUsage(result.totalUsage);
       usage.model_calls++;
       usage.tokens_in += tokens.tokens_in; usage.tokens_out += tokens.tokens_out;
-      usage.cost_usd += calcCost(model, tokens.tokens_in, tokens.tokens_out) ?? 0;
+      const cost = calcCost(modelName(model), tokens.tokens_in, tokens.tokens_out);
+      usage.cost_usd = usage.cost_usd === null || cost === null ? null : usage.cost_usd + cost;
       return schema.parse(result.output);
     },
   };

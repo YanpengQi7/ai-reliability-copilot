@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 vi.mock("ai", async original => ({ ...await original<typeof import("ai")>(), generateText: vi.fn() }));
-vi.mock("@/lib/ai", () => ({ ANALYSIS_MODEL: "test-model", deepseek: vi.fn(() => "test-model") }));
+vi.mock("@/lib/ai", () => ({ analysisModelSpec: () => "test-model", modelName: (spec: string) => spec, analysisModel: vi.fn(() => "test-model") }));
 import { generateText } from "ai";
 import { investigate } from "./investigate";
 import { evidenceItem } from "./evidence";

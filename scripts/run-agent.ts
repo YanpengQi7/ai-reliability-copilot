@@ -15,6 +15,8 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { SCENARIOS, getScenario, type Scenario } from "../src/lib/scenarios";
+import { modelConfigProblem } from "../src/lib/ai";
+import { formatCost } from "../src/lib/cost";
 import { investigate } from "../src/lib/agent/investigate";
 import { dispatchTool, type DispatchContext, LOG_BUDGET_LINES_MAX, PER_TOOL_CALL_CAP } from "../src/lib/agent/tools";
 import type { OutputLanguage } from "../src/lib/prompts";
@@ -48,7 +50,7 @@ async function runOne(scenario: Scenario, language: OutputLanguage) {
   printTrace(r.trace);
   console.log("─".repeat(72));
   console.log(`  stop: ${r.stop_reason} · loop steps: ${r.steps} · model calls: ${r.usage.model_calls} · completed: ${r.completed}`);
-  console.log(`  tokens: ${r.usage.tokens_in} in / ${r.usage.tokens_out} out · cost: $${r.usage.cost_usd.toFixed(5)} · wall: ${wall}s`);
+  console.log(`  tokens: ${r.usage.tokens_in} in / ${r.usage.tokens_out} out · cost: ${formatCost(r.usage.cost_usd, "unknown")} · wall: ${wall}s`);
   console.log(`\n  SEVERITY: ${r.analysis.severity} — ${r.analysis.severity_reasoning.slice(0, 140)}`);
   console.log(`  SUMMARY:  ${r.analysis.summary.slice(0, 220)}`);
   console.log(`  TOP ROOT CAUSE: [${r.analysis.root_causes[0].likelihood}] ${r.analysis.root_causes[0].hypothesis.slice(0, 180)}`);
@@ -125,8 +127,9 @@ async function main() {
   const li = args.indexOf("--lang");
   if (li >= 0 && args[li + 1]) language = args[li + 1] as OutputLanguage;
 
-  if (!process.env.DEEPSEEK_API_KEY) {
-    console.error("DEEPSEEK_API_KEY missing in .env.local");
+  const problem = modelConfigProblem();
+  if (problem) {
+    console.error(`${problem.message} Check .env.local.`);
     process.exit(1);
   }
 

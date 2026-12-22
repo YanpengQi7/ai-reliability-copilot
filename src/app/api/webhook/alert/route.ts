@@ -21,7 +21,7 @@
 import { NextResponse, after } from "next/server";
 import { generateObject } from "ai";
 import { AnalysisSchema } from "@/lib/schema";
-import { deepseek, ANALYSIS_MODEL } from "@/lib/ai";
+import { analysisModel, analysisModelSpec, modelConfigProblem, modelName } from "@/lib/ai";
 import { getSystemPrompt, buildUserPrompt, DEFAULT_PROMPT_VERSION } from "@/lib/prompts";
 import { supabaseAdmin } from "@/lib/supabase";
 import { hasSupabase } from "@/lib/db";
@@ -34,6 +34,7 @@ import { apiError } from "@/lib/http";
 import { INPUT_LIMITS, machineEndpointNeedsSecret, readTextBody, redactSensitiveValue } from "@/lib/requestSafety";
 import { createRequestContext, safeErrorDetail } from "@/lib/observability";
 import { bearerToken, secureTokenEqual } from "@/lib/serverAuth";
+import { classifyProviderFailure } from "@/lib/providerError";
 import { createProviderDeadline, PROVIDER_TIMEOUT_MS } from "@/lib/providerDeadline";
 import { buildAnalysisRecord } from "@/lib/analysisRecord";
 import { buildIncidentRecord } from "@/lib/incidentRecord";
@@ -70,8 +71,10 @@ export async function POST(req: Request) {
   if (!hasSupabase()) {
     return ctx.response(apiError(503, "DB_UNCONFIGURED", "Supabase env missing", { requestId: ctx.requestId }));
   }
-  if (!process.env.DEEPSEEK_API_KEY) {
-    return ctx.response(apiError(503, "MISSING_API_KEY", "DEEPSEEK_API_KEY missing", { requestId: ctx.requestId }));
+  const spec = analysisModelSpec();
+  const configProblem = modelConfigProblem(spec);
+  if (configProblem) {
+    return ctx.response(apiError(503, configProblem.code, configProblem.message, { requestId: ctx.requestId }));
   }
   const bodyResult = await readTextBody(req, INPUT_LIMITS.rawContext);
   if (!bodyResult.ok) {
@@ -134,7 +137,7 @@ export async function POST(req: Request) {
 
       const started = Date.now();
       const { object, usage } = await generateObject({
-        model: deepseek(ANALYSIS_MODEL),
+        model: analysisModel(spec),
         schema: AnalysisSchema,
         system: getSystemPrompt(DEFAULT_PROMPT_VERSION),
         prompt: buildUserPrompt({
@@ -149,7 +152,7 @@ export async function POST(req: Request) {
       });
       const latency_ms = Date.now() - started;
       const { tokens_in, tokens_out } = normalizeUsage(usage);
-      const cost_usd = calcCost(ANALYSIS_MODEL, tokens_in, tokens_out);
+      const cost_usd = calcCost(modelName(spec), tokens_in, tokens_out);
 
       // Also compute signature + embedding now that we have the LLM summary
       const signature = buildSignature({
@@ -177,7 +180,7 @@ export async function POST(req: Request) {
         buildAnalysisRecord({
           incidentId: inc.id,
           analysis: object,
-          model: ANALYSIS_MODEL,
+          model: modelName(spec),
           promptVersion: DEFAULT_PROMPT_VERSION,
           outputLanguage: "en",
           latencyMs: latency_ms,
@@ -221,10 +224,10 @@ export async function POST(req: Request) {
         const failureWriteDeadline = createDatabaseDeadline();
         const { error: failureWriteError } = await sb.from("analyses").insert({
           incident_id: inc.id,
-          model: ANALYSIS_MODEL,
+          model: modelName(spec),
           prompt_version: DEFAULT_PROMPT_VERSION,
           output_language: "en",
-          summary: `Background analysis failed. Request ID: ${ctx.requestId}`,
+          summary: `Background analysis failed. ${classifyProviderFailure(err)?.message ?? ""} Request ID: ${ctx.requestId}`.replace("  ", " "),
           severity: "SEV3",
           root_causes: [],
           investigation_checklist: [],

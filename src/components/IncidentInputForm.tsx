@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorText } from "@/lib/http";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useT } from "@/lib/i18n/client";
 import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/messages";
@@ -349,7 +350,7 @@ export function IncidentInputForm({
       )}
       {analysisError && (
         <p className="text-red-400 text-sm">
-          {analysisError.message?.includes("MISSING_API_KEY") ? t("home.errorMissingKey") : `${t("common.error")}: ${analysisError.message}`}
+          {analysisError.message?.includes("MISSING_API_KEY") ? t("home.errorMissingKey") : `${t("common.error")}: ${apiErrorText(analysisError.message)}`}
         </p>
       )}
       {inputError && <p role="alert" className="text-sm text-amber-300">{inputError}</p>}

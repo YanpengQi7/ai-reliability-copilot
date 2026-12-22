@@ -24,7 +24,7 @@ import { writeFileSync } from "node:fs";
 import { SCENARIOS } from "../src/lib/scenarios";
 import { investigate, evidenceTranscript } from "../src/lib/agent/investigate";
 import { judgeWithGrounding } from "../src/lib/eval/judge";
-import { JUDGE_MODEL_GROUNDING } from "../src/lib/ai";
+import { ANALYSIS_MODEL, JUDGE_MODEL_GROUNDING } from "../src/lib/ai";
 import type { OutputLanguage } from "../src/lib/prompts";
 
 // Normalize for forgiving substring matching: lowercase, strip spaces around
@@ -96,6 +96,7 @@ async function main() {
         const r = await investigate({
           input: { service: scenario.service, symptoms: scenario.symptoms, raw_context: scenario.context, scenarioSlug: scenario.slug },
           language: lang,
+          model: ANALYSIS_MODEL,
         });
         const trace = evidenceTranscript(r.trace);
         const scores = await judgeWithGrounding({ analysis: r.analysis, scenario: { title: scenario.title, context: scenario.context, expected_severity: scenario.expected_severity, expected_root_cause: scenario.expected_root_cause }, trace }, judgeModel);

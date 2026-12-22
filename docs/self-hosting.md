@@ -6,9 +6,9 @@ Architecture, database setup and settings for your own deployment.
 
 ```
    ┌───────────────────┐      ┌───────────────────┐      ┌──────────────────┐
-   │   Browser (RSC)   │◀────▶│  Next.js 16 App   │◀────▶│ DeepSeek (AI SDK)│
-   │   experimental_   │      │  Router on Vercel │      │  generate/stream │
-   │   useObject hook  │      │  (Fluid Compute)  │      │      Object      │
+   │   Browser (RSC)   │◀────▶│  Next.js 16 App   │◀────▶│  Model provider  │
+   │   experimental_   │      │  Router on Vercel │      │  (AI SDK), e.g.  │
+   │   useObject hook  │      │  (Fluid Compute)  │      │     DeepSeek     │
    └───────────────────┘      └─────────┬─────────┘      └──────────────────┘
                                         │
                                         ▼
@@ -23,7 +23,7 @@ Architecture, database setup and settings for your own deployment.
 
 - **Next.js 16** App Router, RSC for read-heavy pages (incident list/detail, evals dashboard); client components only where needed (streaming form, copy buttons)
 - **AI SDK** with `streamObject` + Zod schema for guaranteed structured output
-- **DeepSeek** for both analyzer and judge (provider-swappable in one file)
+- **DeepSeek** by default; OpenAI, Anthropic and Ollama can be selected with `ANALYSIS_MODEL`
 - **Supabase Postgres** for persistence; service-role client server-side only
 - **Vercel** auto-deploys on push to `main`
 
@@ -56,6 +56,32 @@ npm run dev   # → http://localhost:3000
 npm run evals:run
 ```
 
+## Choose a model
+
+Set `ANALYSIS_MODEL` to `provider:model` in `.env.local` and restart. It covers investigations, analyses, scenario runs and webhooks.
+
+| `ANALYSIS_MODEL` | Also needed |
+|---|---|
+| `deepseek:deepseek-flash` (default) | `DEEPSEEK_API_KEY` |
+| `openai:gpt-4.1-mini` | `OPENAI_API_KEY` |
+| `anthropic:claude-sonnet-5-6` | `ANTHROPIC_API_KEY`; use Claude 4.5 or later |
+| `ollama:qwen3:8b` | Ollama running with that model pulled |
+
+**Only DeepSeek has been tested with real model calls.** All published results in this repo come from it. For the others, automated tests check the requests this app sends, not the quality of the answers.
+
+For Ollama:
+
+- The default address is `http://localhost:11434/v1`. Change it with `OLLAMA_BASE_URL`. Any server with an OpenAI-compatible API works.
+- Raise the context size, for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. With a small context, Ollama can cut off the evidence without an error.
+- A deployment on Vercel cannot reach Ollama on your computer.
+- An investigation has a limit of 4 minutes, so slow models may need fewer steps.
+
+Some parts do not follow this setting. Image analysis and semantic search always use OpenAI. The scoring page uses DeepSeek when `DEEPSEEK_API_KEY` is set and the analysis model otherwise. The eval scripts always use DeepSeek so that results stay comparable; `npm run agent` follows the setting.
+
+The app shows the cost as unknown when it has no list price for the model.
+
+## Production settings
+
 Vercel production deployments fail closed for MCP and webhook traffic when
 these tokens are missing. Set `ALLOW_PUBLIC_MACHINE_API=true` only for an
 intentionally public deployment.
@@ -67,6 +93,7 @@ deployments ignore forwarded IP headers by default; set
 
 Health endpoints: `/api/livez` is a dependency-free liveness probe;
 `/api/healthz` is readiness and verifies required configuration plus Supabase.
+It does not call the model provider, so an account without credit still reports "ok".
 Hosted deployments expose only status/version publicly; set `HEALTHCHECK_TOKEN`
 and send it as a Bearer token to retrieve detailed dependency diagnostics.
 
@@ -74,7 +101,7 @@ and send it as a Bearer token to retrieve detailed dependency diagnostics.
 
 - Next.js 16 (App Router, RSC, Turbopack), TypeScript, Tailwind v4
 - Vercel AI SDK 6 (`streamObject`, `generateObject`, `experimental_useObject`)
-- DeepSeek API (analyzer + judge)
+- DeepSeek API by default (analyzer + judge)
 - Supabase (Postgres, service-role client on server)
 - Zod (schemas everywhere — DB inserts, LLM outputs, API inputs)
 - react-markdown + `@tailwindcss/typography` for postmortem rendering

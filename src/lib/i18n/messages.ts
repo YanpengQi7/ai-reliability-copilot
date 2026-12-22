@@ -106,8 +106,8 @@ export const MESSAGES: Messages = {
     zh: "此部署仅分析故障，不会持久化保存数据。",
   },
   "home.errorMissingKey": {
-    en: "Server is missing DEEPSEEK_API_KEY. Set it in Vercel → Settings → Environment Variables and redeploy.",
-    zh: "服务端缺少 DEEPSEEK_API_KEY。请在 Vercel → Settings → Environment Variables 中设置后重新部署。",
+    en: "The server has no API key for its AI model. Set DEEPSEEK_API_KEY, or the key for the provider in ANALYSIS_MODEL, and redeploy.",
+    zh: "服务端没有配置 AI 模型的 API key。请设置 DEEPSEEK_API_KEY（或 ANALYSIS_MODEL 所选服务商的 key）后重新部署。",
   },
 
   // Analysis sections (UI labels — content stays in the LLM-output language)
@@ -220,8 +220,8 @@ export const MESSAGES: Messages = {
   // Evals
   "evals.title": { en: "Evaluations", zh: "评估" },
   "evals.subtitle": {
-    en: "Rubric v1 · 5 dims · LLM-as-judge (DeepSeek). Each row is an analysis scored 1–5 per dim.",
-    zh: "Rubric v1 · 5 维度 · LLM 评判（DeepSeek）。每行是一次分析，每维度 1–5 分。",
+    en: "Rubric v1 · 5 dims · LLM-as-judge. Each row is an analysis scored 1–5 per dim.",
+    zh: "Rubric v1 · 5 维度 · LLM 评判。每行是一次分析，每维度 1–5 分。",
   },
   "evals.byVersion": { en: "Average by prompt version", zh: "按 prompt 版本平均分" },
   "evals.byLanguage": { en: "Average by output language", zh: "按输出语言平均分" },

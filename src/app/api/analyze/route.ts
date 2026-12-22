@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { streamObject } from "ai";
 import { z } from "zod";
 import { AnalysisSchema } from "@/lib/schema";
-import { deepseek, ANALYSIS_MODEL } from "@/lib/ai";
+import { analysisModel, analysisModelSpec, modelConfigProblem, modelName } from "@/lib/ai";
 import { getSystemPrompt, buildUserPrompt, DEFAULT_PROMPT_VERSION, type PromptVersion } from "@/lib/prompts";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
 import { retrieveContext, formatChunksForPrompt } from "@/lib/kb";
@@ -12,6 +12,7 @@ import { requestHasIncidentDataAccess } from "@/lib/incidentAccess";
 import { apiError } from "@/lib/http";
 import { INPUT_LIMITS, readJsonBody, redactSensitiveValue } from "@/lib/requestSafety";
 import { createRequestContext, safeErrorDetail } from "@/lib/observability";
+import { providerErrorResponse } from "@/lib/providerError";
 import { classifyProviderDeadlineFailure, createProviderDeadline, PROVIDER_TIMEOUT_MS } from "@/lib/providerDeadline";
 
 export const runtime = "nodejs";
@@ -28,8 +29,10 @@ const InputSchema = z.object({
 
 export async function POST(req: NextRequest) {
   const ctx = createRequestContext(req, "analyze");
-  if (!process.env.DEEPSEEK_API_KEY) {
-    return ctx.response(apiError(503, "MISSING_API_KEY", "DEEPSEEK_API_KEY is not configured on the server.", { requestId: ctx.requestId }));
+  const spec = analysisModelSpec();
+  const configProblem = modelConfigProblem(spec);
+  if (configProblem) {
+    return ctx.response(apiError(503, configProblem.code, configProblem.message, { requestId: ctx.requestId }));
   }
   const rl = await rateLimit(clientKey(req), { abortSignal: req.signal });
   if (!rl.allowed) {
@@ -75,13 +78,41 @@ export async function POST(req: NextRequest) {
   }
 
   const result = streamObject({
-    model: deepseek(ANALYSIS_MODEL),
+    model: analysisModel(spec),
     schema: AnalysisSchema,
     system: getSystemPrompt(version),
     prompt: buildUserPrompt({ ...input, language: input.output_language ?? "en", internal_context }),
     temperature: 0.2,
     abortSignal: deadline.signal,
+    onError: ({ error }) => ctx.log("error", "analysis_provider_failed", { error: safeErrorDetail(error) }),
   });
+
+  // The SDK's textStream drops provider errors and leaves `usage` pending, so
+  // read fullStream. Wait for the first text before answering: until then a
+  // failure can still be returned as a normal error response.
+  const parts = result.fullStream[Symbol.asyncIterator]();
+  async function nextText(): Promise<string | null> {
+    for (;;) {
+      const { done, value } = await parts.next();
+      if (done) return null;
+      if (value.type === "error") throw value.error;
+      if (value.type === "text-delta") return value.textDelta;
+    }
+  }
+  let first: string | null;
+  try {
+    first = await nextText();
+    if (first === null) await result.object; // rejects with the reason there is no answer
+  } catch (err) {
+    const failure = classifyProviderDeadlineFailure(req.signal, deadline);
+    if (failure === "request_aborted") {
+      return ctx.response(apiError(499, "REQUEST_ABORTED", "Analysis was cancelled.", { requestId: ctx.requestId }));
+    }
+    if (failure === "timed_out") {
+      return ctx.response(apiError(504, "ANALYSIS_TIMEOUT", `Analysis timed out after ${PROVIDER_TIMEOUT_MS / 1000}s.`, { requestId: ctx.requestId }));
+    }
+    return ctx.response(providerErrorResponse(err, { status: 502, code: "LLM_ERROR", message: "Analysis provider failed. Please try again." }, ctx.requestId));
+  }
 
   // Stream the object JSON, then append a usage TRAILER once the stream ends
   // (usage is only known at that point — too late for a response header). The
@@ -92,12 +123,12 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        for await (const delta of result.textStream) {
-          controller.enqueue(encoder.encode(delta));
+        for (let text = first; text !== null; text = await nextText()) {
+          controller.enqueue(encoder.encode(text));
         }
         const usage = await result.usage;
         const { tokens_in, tokens_out } = normalizeUsage(usage);
-        const cost_usd = calcCost(ANALYSIS_MODEL, tokens_in, tokens_out);
+        const cost_usd = calcCost(modelName(spec), tokens_in, tokens_out);
         controller.enqueue(encoder.encode(usageTrailer({ tokens_in, tokens_out, cost_usd })));
         controller.close();
       } catch (err) {

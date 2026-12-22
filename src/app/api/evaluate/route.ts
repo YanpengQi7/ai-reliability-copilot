@@ -4,13 +4,14 @@ import { judge } from "@/lib/eval/judge";
 import { RUBRIC_VERSION, overallScore } from "@/lib/eval/rubric";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getAnalysis, hasSupabase } from "@/lib/db";
-import { JUDGE_MODEL } from "@/lib/ai";
+import { analysisModel, judgeModelSpec, modelConfigProblem, modelName } from "@/lib/ai";
 import { SCENARIOS } from "@/lib/scenarios";
 import { apiError } from "@/lib/http";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
 import { createRequestContext, safeErrorDetail } from "@/lib/observability";
 import { requestHasIncidentDataAccess } from "@/lib/incidentAccess";
 import { INPUT_LIMITS, readJsonBody } from "@/lib/requestSafety";
+import { providerErrorResponse } from "@/lib/providerError";
 import { classifyProviderDeadlineFailure, createProviderDeadline, PROVIDER_TIMEOUT_MS } from "@/lib/providerDeadline";
 import { classifyDatabaseDeadlineFailure, createDatabaseDeadline, DATABASE_QUERY_TIMEOUT_MS } from "@/lib/databaseDeadline";
 
@@ -27,8 +28,10 @@ export async function POST(req: Request) {
   if (!requestHasIncidentDataAccess(req)) {
     return ctx.response(apiError(403, "INCIDENT_DATA_PRIVATE", "Persisted incident data is private on this deployment.", { requestId: ctx.requestId }));
   }
-  if (!process.env.DEEPSEEK_API_KEY) {
-    return ctx.response(apiError(503, "MISSING_API_KEY", "DEEPSEEK_API_KEY not set", { requestId: ctx.requestId }));
+  const judgeSpec = judgeModelSpec();
+  const configProblem = modelConfigProblem(judgeSpec);
+  if (configProblem) {
+    return ctx.response(apiError(503, configProblem.code, configProblem.message, { requestId: ctx.requestId }));
   }
   if (!hasSupabase()) {
     return ctx.response(apiError(503, "DB_UNCONFIGURED", "Supabase not configured", { requestId: ctx.requestId }));
@@ -89,7 +92,7 @@ export async function POST(req: Request) {
         follow_ups: (a.follow_ups as never) ?? [],
       },
       scenario,
-    }, undefined, { abortSignal: deadline.signal });
+    }, analysisModel(judgeSpec), { abortSignal: deadline.signal });
   } catch (err) {
     const failure = classifyProviderDeadlineFailure(req.signal, deadline);
     if (failure === "request_aborted") {
@@ -100,7 +103,7 @@ export async function POST(req: Request) {
     if (failure === "timed_out") {
       return ctx.response(apiError(504, "EVALUATION_TIMEOUT", `Evaluation timed out after ${PROVIDER_TIMEOUT_MS / 1000}s.`, { requestId: ctx.requestId }));
     }
-    return ctx.response(apiError(502, "JUDGE_ERROR", "Evaluation provider failed. Please try again.", { requestId: ctx.requestId }));
+    return ctx.response(providerErrorResponse(err, { status: 502, code: "JUDGE_ERROR", message: "Evaluation provider failed. Please try again." }, ctx.requestId));
   }
 
   const overall = overallScore(scores);
@@ -112,7 +115,7 @@ export async function POST(req: Request) {
       rubric_version: RUBRIC_VERSION,
       scores,
       overall,
-      judge_model: JUDGE_MODEL,
+      judge_model: modelName(judgeSpec),
       judge_notes: scores.overall_notes,
     })
     .select("id")

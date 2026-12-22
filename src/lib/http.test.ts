@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
-import { apiError, validationError, invalidJson, readApiError } from "./http";
+import { apiError, validationError, invalidJson, readApiError, apiErrorText } from "./http";
 
 async function readBody(res: Response) {
   return (await res.json()) as Record<string, unknown>;
@@ -72,5 +72,12 @@ describe("readApiError", () => {
   it("falls back for non-JSON responses", async () => {
     const res = new Response("upstream failed", { status: 502 });
     await expect(readApiError(res, "request failed")).resolves.toBe("request failed");
+  });
+});
+
+describe("apiErrorText", () => {
+  it("reads the message from an error body and keeps other text", () => {
+    expect(apiErrorText('{"error":"PROVIDER_BALANCE","message":"No credit"}')).toBe("No credit");
+    for (const text of ["network down", "null", "[1]"]) expect(apiErrorText(text)).toBe(text);
   });
 });
