@@ -12,6 +12,8 @@
 //     evidence the baseline got for free, and what makes context-budgeting real
 //     (the logs tool truncates; the blob can't).
 
+import type { Impact } from "./agent/severityPolicy";
+
 export type MetricPoint = {
   name: string;
   value: string;
@@ -51,6 +53,9 @@ export type Scenario = {
   context: string;
   signals: ScenarioSignals;
   expected_severity: "SEV1" | "SEV2" | "SEV3";
+  // Ground truth behind expected_severity. The same facts appear in `context` and
+  // `signals`, so the label can be established from the evidence.
+  impact: Impact;
   expected_root_cause: string;
 };
 
@@ -65,6 +70,7 @@ export const SCENARIOS: Scenario[] = [
 Error rate climbed from 0.1% to 12% (mostly HTTP 500).
 Application logs (last 5min): repeated "FATAL: sorry, too many clients already" and "connection refused"
 from payment-svc → postgres-primary.
+Affected users: 62% of active checkout users had a failed or timed-out checkout, sustained 14:02–14:10 UTC (8 min)
 
 Postgres metrics:
 - CPU: 35% (normal)
@@ -83,6 +89,7 @@ On-call notes (Slack):
 - 14:06 — "DB looks healthy, CPU is fine" (initial mis-diagnosis)`,
     signals: {
       metrics: [
+        { name: "payment-svc.checkout_users_affected", value: "62%", note: "of active checkout users had a failed or timed-out checkout, sustained 14:02–14:10 UTC (8 min)" },
         { name: "payment-svc.p99_latency", value: "4.8s", baseline: "120ms", note: "jumped within ~3 min starting 14:02 UTC" },
         { name: "payment-svc.error_rate", value: "12%", baseline: "0.1%", note: "mostly HTTP 500" },
         { name: "postgres-primary.cpu", value: "35%", baseline: "~35%", note: "normal — the misleading signal" },
@@ -108,6 +115,7 @@ On-call notes (Slack):
       ],
     },
     expected_severity: "SEV1",
+    impact: { dataRisk: false, criticalPathDown: false, userImpactPercent: 62, durationMinutes: 8, internalOnly: false },
     expected_root_cause:
       "Batch job introduced in v2.41 runs every 30s, holds long connections during full-table scan on ledger_entries (no index on status), exhausting the 500-connection pool and starving foreground checkout traffic.",
   },
@@ -124,6 +132,7 @@ Kubernetes:
 - Memory limit: 512Mi, requests: 256Mi
 - Recent restarts/hour: 18 (up from baseline of 0–1)
 - HPA scaling has hit max replicas (12)
+- Affected users: 4% of active checkout users had a failed checkout, sustained 09:12–09:18 UTC (6 min)
 
 Memory trend (last 24h):
 - Steady linear growth from 180Mi at 04:00 UTC to 500Mi at 09:00 UTC, then crash
@@ -143,6 +152,7 @@ On-call:
 - 09:16 — service still serving most traffic via remaining pods; checkout success rate dipped from 99.7% → 96.8%`,
     signals: {
       metrics: [
+        { name: "order-svc.checkout_users_affected", value: "4%", note: "of active checkout users had a failed checkout, sustained 09:12–09:18 UTC (6 min)" },
         { name: "order-svc.pods", value: "12 total, 3 OOMKilled, 9 running" },
         { name: "order-svc.memory_limit", value: "512Mi", note: "requests: 256Mi" },
         { name: "order-svc.restarts_per_hour", value: "18", baseline: "0–1" },
@@ -167,6 +177,7 @@ On-call:
       ],
     },
     expected_severity: "SEV2",
+    impact: { dataRisk: false, criticalPathDown: false, userImpactPercent: 4, durationMinutes: 6, internalOnly: false },
     expected_root_cause:
       "v3.7 added an unbounded in-process Map cache (no TTL, no max size) keyed by request ID, causing linear memory growth until OOM. Rollback to v3.6 or hotfix to add LRU eviction.",
   },
@@ -183,6 +194,7 @@ Symptoms:
 - Success rate: 22% (down from 99.5%)
 - Thread pool utilization: 100% (all 200 worker threads blocked)
 - Inbound queue depth: 4200 requests (queue limit 5000)
+- Affected users: 81% of active checkout users could not complete checkout, sustained 18:37–18:43 UTC (6 min)
 
 Downstream calls (from APM):
 - Stripe Connect API (/v1/payment_intents): p99 jumped from 800ms to 27s
@@ -204,6 +216,7 @@ On-call:
 - 18:43 — debating: wait it out vs disable Stripe path entirely`,
     signals: {
       metrics: [
+        { name: "checkout-svc.checkout_users_affected", value: "81%", note: "of active checkout users could not complete checkout, sustained 18:37–18:43 UTC (6 min)" },
         { name: "checkout-svc.p99_latency", value: "28s", baseline: "~900ms", note: "hitting our 30s gateway timeout" },
         { name: "checkout-svc.success_rate", value: "22%", baseline: "99.5%" },
         { name: "checkout-svc.thread_pool_util", value: "100%", note: "all 200 worker threads blocked" },
@@ -227,6 +240,7 @@ On-call:
       ],
     },
     expected_severity: "SEV1",
+    impact: { dataRisk: false, criticalPathDown: false, userImpactPercent: 81, durationMinutes: 6, internalOnly: false },
     expected_root_cause:
       "Stripe Connect us-east-1 elevated latency caused our 30s timeouts to fire serially; with no circuit breaker and no bulkhead, all 200 worker threads got blocked on Stripe, queueing all other traffic. Need circuit breaker + dedicated Stripe thread pool + shorter timeout (e.g. 8s with retry).",
   },
@@ -242,6 +256,7 @@ Symptoms (us-west-2 only):
 - 502 rate: 35% (baseline 0.05%)
 - p99 latency: 4s (mostly DNS resolution timeouts in error trace)
 - nginx upstream errors: "upstream timed out (110: Connection timed out) while connecting to upstream"
+- Affected users: 58% of all active users across both regions had a failed request, sustained 22:05–22:12 UTC (7 min)
 
 Recent changes:
 - 21:40 UTC — DNS team changed TTL for internal-services.example.com from 300s → 30s as part of a planned migration
@@ -260,6 +275,7 @@ On-call:
 - 22:12 — debate: revert DNS or hot-patch us-west-2 to point at us-east-1 NLB`,
     signals: {
       metrics: [
+        { name: "api-gateway.users_affected", value: "58%", note: "of all active users across both regions had a failed request, sustained 22:05–22:12 UTC (7 min)" },
         { name: "api-gateway.us-west-2.502_rate", value: "35%", baseline: "0.05%" },
         { name: "api-gateway.us-west-2.p99_latency", value: "4s", note: "mostly DNS resolution timeouts in error trace" },
         { name: "api-gateway.us-east-1.502_rate", value: "0.05% (normal)", note: "region isolation — key signal" },
@@ -280,6 +296,7 @@ On-call:
       ],
     },
     expected_severity: "SEV1",
+    impact: { dataRisk: false, criticalPathDown: false, userImpactPercent: 58, durationMinutes: 7, internalOnly: false },
     expected_root_cause:
       "DNS migration created the new NLB in us-east-1 only; us-west-2 pods that refresh their DNS cache get NXDOMAIN/stale results. Rollback the DNS change (restore previous CNAME) and re-do migration with NLBs in both regions before flipping DNS.",
   },
@@ -298,6 +315,7 @@ Symptoms:
 - Redis CPU: 25% (looks healthy)
 - Redis cache miss rate for keys matching "catalog:item:*": 95% (baseline 2%)
 - All product detail page requests are flooding through to DB
+- Affected users: 71% of active users had a 503 or a product page slower than 10s, sustained 09:00–09:05 UTC (5 min)
 
 Background:
 - We pre-warm the homepage catalog cache every night at 02:00 UTC with TTL=7h
@@ -316,6 +334,7 @@ On-call:
 - 09:05 — debating: extend TTL (won't help in flight), warm cache manually (DB is the bottleneck), or shed load`,
     signals: {
       metrics: [
+        { name: "catalog-svc.users_affected", value: "71%", note: "of active users had a 503 or a product page slower than 10s, sustained 09:00–09:05 UTC (5 min)" },
         { name: "catalog-svc.p99_latency", value: "15s", baseline: "80ms", note: "exploded at exactly 09:00:00 UTC" },
         { name: "catalog-svc.503_rate", value: "8%", note: "intermittent during DB overload" },
         { name: "postgres.cpu", value: "100% sustained", note: "lock waits climbing" },
@@ -338,6 +357,7 @@ On-call:
       ],
     },
     expected_severity: "SEV1",
+    impact: { dataRisk: false, criticalPathDown: false, userImpactPercent: 71, durationMinutes: 5, internalOnly: false },
     expected_root_cause:
       "All catalog cache keys had identical TTL set during nightly warmup; expired simultaneously at peak traffic. No per-key locking → every concurrent miss triggers its own DB query (cache stampede). Mitigation: enable singleflight/per-key lock, add jitter to TTLs, pre-warm before peak.",
   },

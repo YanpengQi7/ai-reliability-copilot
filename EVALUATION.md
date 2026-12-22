@@ -31,7 +31,7 @@ See [`src/lib/eval/rubric.ts`](./src/lib/eval/rubric.ts) for the full definition
 
 See [`src/lib/scenarios.ts`](./src/lib/scenarios.ts). Each scenario carries:
 - Realistic context: metrics, log snippets, deploy history, on-call notes
-- `expected_severity` — for grading
+- `expected_severity` — for grading. It must follow from `impact`, the share of users affected and for how long, under the shared severity policy. These facts were added to every scenario on 2026-12-22, so scores from earlier runs are not directly comparable with new ones.
 - `expected_root_cause` — for grading `domain_correctness`
 
 | Slug | Category |
