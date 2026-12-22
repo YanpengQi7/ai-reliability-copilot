@@ -195,11 +195,12 @@ sre analyze < alert.json       # pipe a file
 echo "checkout p99 8s" | sre analyze   # free-form
 
 sre analyze --json | jq        # raw analysis JSON for scripting
+# With your own server (SRE_COPILOT_URL), incidents are saved and get a web page:
 sre analyze --no-wait          # submit and exit, print URL only
 sre analyze --open             # also open the web view in browser
 ```
 
-Source: [`cli/`](./cli). Zero deps, single-file ESM, Node 20+. Auto-detects Datadog / PagerDuty / Sentry payload shapes via the same parsers the webhook uses; falls back to treating stdin as raw context. Defaults to the hosted instance; point at your self-hosted via `SRE_COPILOT_URL`.
+Source: [`cli/`](./cli). Zero deps, single-file ESM, Node 20+. By default it uses the public demo, which returns the analysis without saving it; do not send it confidential data. Set `SRE_COPILOT_URL` to use your own server, plus `SRE_COPILOT_SECRET` if it requires one. Your server recognizes Datadog, PagerDuty and Sentry alerts, saves the incident and gives you a link.
 
 **Why a CLI matters at $WORK:** zero infrastructure approval. No Slack App install, no PagerDuty integration token, no SecOps ticket — it's just an HTTPS call from your laptop. Day-1 deployable into any new job.
 

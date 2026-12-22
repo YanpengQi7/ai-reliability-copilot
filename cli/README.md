@@ -15,10 +15,12 @@ sre analyze < alert.json
 echo "checkout-svc p99 latency 8s, started 14:02 UTC, no recent deploy" | sre analyze
 ```
 
-Output looks like:
+By default this uses the public demo, which returns the analysis without saving it. Do not send it confidential data. To save incidents and get a link, set `SRE_COPILOT_URL` to your own server.
+
+With your own server, output looks like:
 
 ```
-✓ submitted [pagerduty] → https://ai-reliability-copilot.vercel.app/incidents/<uuid>
+✓ submitted [pagerduty] → https://copilot.example.com/incidents/<uuid>
   analyzing........
 
 [SEV2] checkout-svc p99 latency spiked from 200ms → 8s at 14:02 UTC, ~30% of …
@@ -40,7 +42,7 @@ Mitigation plan
      rollback: kubectl scale deploy checkout-cache --replicas=3
   …
 
-full analysis → https://ai-reliability-copilot.vercel.app/incidents/<uuid>
+full analysis → https://copilot.example.com/incidents/<uuid>
 ```
 
 ## Why a CLI?
@@ -53,9 +55,10 @@ It also means **zero infrastructure approval at $WORK** — no Slack App install
 
 | flag | what it does |
 |---|---|
-| `--open` | also open the web view in your browser |
+| `--open` | also open the web view in your browser (needs your own server) |
 | `--json` | print raw analysis JSON (pipe into `jq`) |
-| `--no-wait` | submit and exit — print URL only, don't poll |
+| `--no-wait` | submit and exit — print URL only, don't poll (needs your own server) |
+| `--no-save` | print the analysis without saving an incident; always on for the public demo |
 
 ## Env
 
@@ -69,6 +72,8 @@ It also means **zero infrastructure approval at $WORK** — no Slack App install
 `0` ok · `1` bad input/usage · `2` network/server error · `3` polling timeout (URL printed; analysis may still finish — refresh later)
 
 ## What it does under the hood
+
+With the public demo or `--no-save`, it sends stdin to `/api/analyze` and prints the answer. Otherwise:
 
 1. POST your stdin to `${SRE_COPILOT_URL}/api/webhook/alert` — the server auto-detects Datadog/PagerDuty/Sentry JSON (falls back to raw text)
 2. Server returns `202` with an incident URL immediately, kicks off LLM analysis in the background

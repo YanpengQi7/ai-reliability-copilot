@@ -8,6 +8,7 @@
 //   sre analyze --open                 # also open the web view in browser
 //   sre analyze --json                 # print the raw analysis JSON instead of formatted text
 //   sre analyze --no-wait              # POST and exit — print URL only, don't poll
+//   sre analyze --no-save              # stream the analysis back without saving an incident
 //
 // Env:
 //   SRE_COPILOT_URL     base URL (default: https://ai-reliability-copilot.vercel.app)
@@ -41,12 +42,27 @@ const noWait = flags.has("--no-wait");
 
 const base = (process.env.SRE_COPILOT_URL ?? DEFAULT_URL).replace(/\/$/, "");
 const secret = process.env.SRE_COPILOT_SECRET;
+// Saving goes through the webhook, which the public demo keeps closed. Without
+// a server or secret of your own, use the public analysis endpoint instead.
+const noSave = flags.has("--no-save") || (!process.env.SRE_COPILOT_URL && !secret);
+
+if (noSave && (openBrowser || noWait)) {
+  console.error("error: --open and --no-wait need a saved incident. Set SRE_COPILOT_URL to your own server (and SRE_COPILOT_SECRET if it requires one).");
+  process.exit(1);
+}
 
 const body = readStdin();
 if (!body || body.trim().length < 5) {
   console.error("error: no input on stdin. Pipe alert JSON or notes into `sre analyze`.");
   console.error("       example: pbpaste | sre analyze");
   process.exit(1);
+}
+
+if (noSave) {
+  const analysis = await analyzeWithoutSaving(body);
+  if (jsonOut) console.log(JSON.stringify(analysis, null, 2));
+  else printAnalysis(analysis);
+  process.exit(0);
 }
 
 const webhookUrl = new URL("/api/webhook/alert", base);
@@ -66,6 +82,7 @@ const submit = await fetch(webhookUrl, {
 if (!submit.ok) {
   const text = await submit.text().catch(() => "");
   console.error(`error: webhook returned ${submit.status}: ${text.slice(0, 500)}`);
+  if (submit.status === 401 || submit.status === 503) console.error("       Set SRE_COPILOT_SECRET to the server's WEBHOOK_SECRET, or use --no-save.");
   process.exit(2);
 }
 
@@ -115,6 +132,31 @@ printAnalysis(analysis, incidentUrl);
 
 // ─────────────────────────── helpers ───────────────────────────
 
+async function analyzeWithoutSaving(text) {
+  console.error(`  analyzing with ${base} (not saved)…`);
+  const fail = (message) => { console.error(`error: ${message}`); process.exit(2); };
+  let raw;
+  try {
+    const r = await fetch(new URL("/api/analyze", base), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ raw_context: text }),
+      signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
+    });
+    raw = await r.text();
+    if (!r.ok) {
+      let message = raw.slice(0, 500);
+      try { message = JSON.parse(raw).message ?? message; } catch { /* not JSON */ }
+      fail(`server returned ${r.status}: ${message}`);
+    }
+  } catch (e) {
+    fail(e?.name === "TimeoutError" ? `no complete answer within ${POLL_TIMEOUT_MS / 1000}s` : `request to ${base} failed: ${e?.message ?? e}`);
+  }
+  // Token usage follows the JSON after an ASCII record separator (src/lib/streamUsage.ts).
+  try { return JSON.parse(raw.split("\x1e")[0]); }
+  catch { return fail("the server's answer was incomplete. Try again."); }
+}
+
 function readStdin() {
   if (process.stdin.isTTY) return "";
   try {
@@ -162,7 +204,7 @@ function printAnalysis(a, url) {
     console.log(`${bold}Investigation checklist${reset}`);
     checklist.slice(0, 6).forEach((step, i) => {
       const cmd = step.command ?? step.cmd ?? "";
-      const why = step.why ?? step.purpose ?? "";
+      const why = step.step ?? step.why ?? step.purpose ?? "";
       console.log(`  ${i + 1}. ${why || step.title || "step"}`);
       if (cmd) console.log(`     ${dim}$ ${cmd}${reset}`);
     });
@@ -180,7 +222,7 @@ function printAnalysis(a, url) {
     console.log();
   }
 
-  console.log(`${dim}full analysis → ${url}${reset}`);
+  if (url) console.log(`${dim}full analysis → ${url}${reset}`);
 }
 
 function asArray(v) {
@@ -211,6 +253,9 @@ Flags:
   --open       open the web view in your browser after submit
   --json       print the raw analysis JSON instead of formatted text
   --no-wait    POST and exit — print URL only, skip polling
+  --no-save    print the analysis without saving an incident
+               (always on for the public demo, so --open and --no-wait
+               need SRE_COPILOT_URL)
 
 Env:
   SRE_COPILOT_URL      base URL  (default: ${DEFAULT_URL})
