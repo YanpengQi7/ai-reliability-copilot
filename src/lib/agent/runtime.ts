@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DecisionSchema, DiagnosisSchema, type Decision, type Diagnosis } from "./diagnosis";
-import { DIAGNOSIS_PROMPT, PLANNER_PROMPT } from "./diagnosisPrompt";
+import { DIAGNOSIS_PROMPT, PLANNER_PROMPT, REPAIR_PROMPT } from "./diagnosisPrompt";
 import { assertEvidenceAt, conclusionEvidence, formatEvidence, mergeEvidence, type EvidenceItem } from "./evidence";
 import { dispatchTool, type DispatchContext, type TelemetryAdapter } from "./tools";
 import { Scratchpad } from "./state";
@@ -28,11 +28,13 @@ export type RuntimeOptions = {
   abortSignal?: AbortSignal;
   maxSteps?: number;
   useState?: boolean;
+  /** Allow one correction of a diagnosis that fails validation. Evals leave this off to measure first answers. */
+  repairInvalid?: boolean;
   onCheckpoint?: (state: InvestigationState) => void;
 };
 
 /** Production and replay use exactly this planner, read policy and diagnosis call. */
-export async function runInvestigation(opts: RuntimeOptions): Promise<InvestigationState & { diagnosis: Diagnosis }> {
+export async function runInvestigation(opts: RuntimeOptions): Promise<InvestigationState & { diagnosis: Diagnosis; corrected: boolean }> {
   const maxSteps = opts.maxSteps ?? 8;
   if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 12) throw new Error("maxSteps must be an integer from 1 to 12");
   const mode = opts.mode ?? "agentic", language = opts.language ?? "en";
@@ -88,11 +90,25 @@ export async function runInvestigation(opts: RuntimeOptions): Promise<Investigat
   checkpoint();
   opts.abortSignal?.throwIfAborted();
   const limitations = state.trace.filter(s => s.status !== "ok" || s.reason === "observation_budget");
-  const diagnosis = DiagnosisSchema.parse(await opts.model.call(DiagnosisSchema, DIAGNOSIS_PROMPT,
-    JSON.stringify({ alert: opts.alert, evidence: formatEvidence(state.evidence), language, stop_reason: state.stop_reason,
-      limitations: promptTrace(limitations), ...(opts.useState !== false ? { hypotheses: state.decisions.at(-1)?.hypotheses } : {}) }), "generation"));
+  const conclusionInput = { alert: opts.alert, evidence: formatEvidence(state.evidence), language, stop_reason: state.stop_reason,
+    limitations: promptTrace(limitations), ...(opts.useState !== false ? { hypotheses: state.decisions.at(-1)?.hypotheses } : {}) };
+  const diagnosis = DiagnosisSchema.parse(await opts.model.call(DiagnosisSchema, DIAGNOSIS_PROMPT, JSON.stringify(conclusionInput), "generation"));
   opts.abortSignal?.throwIfAborted();
   const issues = checkDiagnosis(diagnosis, state.evidence);
-  if (issues.length) throw new DiagnosisValidationError(diagnosis, issues);
-  return { ...state, diagnosis };
+  if (!issues.length) return { ...state, diagnosis, corrected: false };
+  const rejection = new DiagnosisValidationError(diagnosis, issues);
+  if (!opts.repairInvalid) throw rejection;
+  let repaired: Diagnosis;
+  try {
+    repaired = DiagnosisSchema.parse(await opts.model.call(DiagnosisSchema, REPAIR_PROMPT,
+      JSON.stringify({ ...conclusionInput, rejected_diagnosis: diagnosis, validation_errors: issues }), "generation"));
+  } catch {
+    opts.abortSignal?.throwIfAborted();
+    throw rejection;
+  }
+  opts.abortSignal?.throwIfAborted();
+  // The correction must pass the same checks; they are never loosened.
+  const remaining = checkDiagnosis(repaired, state.evidence);
+  if (remaining.length) throw new DiagnosisValidationError(repaired, remaining);
+  return { ...state, diagnosis: repaired, corrected: true };
 }

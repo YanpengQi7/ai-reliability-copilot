@@ -22,3 +22,15 @@ export function presentDiagnosis(d: Diagnosis, stopReason: string): Investigatio
     follow_ups: d.missing_information.map(item => ({ item, owner_role: "on-call engineer", priority: "P1" })),
   };
 }
+
+/** Stands in for a diagnosis that failed the evidence checks and could not be corrected. Contains no model output. */
+export function withheldDiagnosis(language: "en" | "zh"): Diagnosis {
+  const zh = language === "zh";
+  return {
+    summary: zh ? "诊断未通过证据校验，因此不予显示。已收集的证据仍可查看。" : "The diagnosis failed the evidence checks and is not shown. The collected evidence is still available.",
+    conclusion_status: "insufficient_evidence", severity: null,
+    severity_reasoning: zh ? "没有通过校验的诊断，无法判断严重等级。" : "No validated diagnosis, so severity is unknown.",
+    root_causes: [], claims: [], mitigation_plan: [],
+    missing_information: [zh ? "通过证据校验的诊断：请查看证据后重新调查" : "A diagnosis that passes the evidence checks: review the evidence, then run again"],
+  };
+}

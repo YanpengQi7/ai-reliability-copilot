@@ -138,6 +138,7 @@ function reportData(result: unknown, context: InvestigationReportContext, option
     },
     result: {
       engine_version: text(source.engine_version), language: language(source.language), completed: bool(source.completed),
+      validation: choice(source.validation, ["passed", "corrected", "withheld"] as const),
       stop_reason: choice(source.stop_reason, ["single_pass", "model_done", "step_cap", "no_progress", "budget_cap"] as const),
       steps: count(source.steps),
       usage: { model_calls: count(usage.model_calls), tokens_in: count(usage.tokens_in), tokens_out: count(usage.tokens_out), cost_usd: finite(usage.cost_usd) },

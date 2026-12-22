@@ -3,11 +3,8 @@ import { NextRequest } from "next/server";
 vi.mock("@/lib/agent/investigate", () => ({ investigate: vi.fn() }));
 vi.mock("@/lib/rateLimit", () => ({ rateLimit: vi.fn(async () => ({ allowed: true })), clientKey: () => "test", withRateLimitHeaders: (response: Response) => response }));
 import { investigate } from "@/lib/agent/investigate";
-import { DiagnosisValidationError } from "@/lib/agent/diagnosisValidation";
-import type { Diagnosis } from "@/lib/agent/diagnosis";
 import { POST } from "./route";
 
-const rejected: Diagnosis = { summary: "private incident details", conclusion_status: "supported", severity: "SEV1", severity_reasoning: "private scope", root_causes: [], claims: [], mitigation_plan: [], missing_information: [] };
 const request = (body: Record<string, unknown> = { scenario_slug: "pool-exhaustion" }) => new NextRequest("http://localhost/api/investigate", { method: "POST", headers: { "content-type": "application/json", "x-request-id": "validation-test" }, body: JSON.stringify(body) });
 
 describe("investigation response validation", () => {
@@ -19,17 +16,12 @@ describe("investigation response validation", () => {
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-  it("withholds rejected model output with a specific safe error and no automatic retry", async () => {
-    vi.mocked(investigate).mockRejectedValue(new DiagnosisValidationError(rejected, [{ path: "claims", category: "unsupported_conclusion", reason: "missing_supported_claim" }]));
+  it("returns a withheld diagnosis as a normal result so its evidence can be reviewed", async () => {
+    const result = { validation: "withheld", completed: false, steps: 1, usage: { model_calls: 3 }, evidence: [{ id: "tool-1" }] };
+    vi.mocked(investigate).mockResolvedValue(result as never);
     const response = await POST(request());
-    const body = await response.json();
-    expect(response.status).toBe(502);
-    expect(body).toMatchObject({ error: "DIAGNOSIS_REJECTED", requestId: "validation-test" });
-    expect(response.headers.get("x-request-id")).toBe("validation-test");
-    expect(JSON.stringify(body)).not.toContain(rejected.summary);
-    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(rejected.summary);
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('"issue_count":1'));
-    expect(investigate).toHaveBeenCalledOnce();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(result);
   });
   it("continues to distinguish provider failures from rejected diagnoses", async () => {
     vi.mocked(investigate).mockRejectedValue(new Error("provider unavailable"));

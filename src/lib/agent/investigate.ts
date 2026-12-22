@@ -7,7 +7,8 @@ import { normalizeUsage, calcCost } from "@/lib/cost";
 import type { TelemetryAdapter } from "./tools";
 import { alertEvidence, conclusionEvidence } from "./evidence";
 import { runInvestigation, INVESTIGATION_ENGINE_VERSION, type InvestigationModel, type InvestigationState } from "./runtime";
-import { presentDiagnosis } from "./presentation";
+import { DiagnosisValidationError } from "./diagnosisValidation";
+import { presentDiagnosis, withheldDiagnosis } from "./presentation";
 import type { InvestigationInput, InvestigationResult, TraceStep, UsageTotals } from "./types";
 
 export type InvestigateOptions = {
@@ -54,12 +55,21 @@ export async function investigate(opts: InvestigateOptions): Promise<Investigati
       return schema.parse(result.output);
     },
   };
+  let state: InvestigationState | undefined;
   const result = await runInvestigation({ input, alert, model: client, language,
     initialEvidence: [alertEvidence(alert), ...conclusionEvidence(input, [], at)],
     adapter: opts.adapter, allowInternalKb: opts.allowInternalKb, abortSignal: opts.abortSignal,
-    maxSteps: opts.maxSteps, onCheckpoint: opts.onCheckpoint });
+    maxSteps: opts.maxSteps, repairInvalid: true,
+    onCheckpoint: snapshot => { state = structuredClone(snapshot); opts.onCheckpoint?.(snapshot); } })
+    .then(r => ({ ...r, validation: r.corrected ? "corrected" as const : "passed" as const }))
+    .catch(error => {
+      if (!(error instanceof DiagnosisValidationError) || !state) throw error;
+      // Never return the rejected text; the evidence already collected is still useful.
+      return { ...state, diagnosis: withheldDiagnosis(language), validation: "withheld" as const };
+    });
   return { analysis: presentDiagnosis(result.diagnosis, result.stop_reason), diagnosis: result.diagnosis,
     engine_version: INVESTIGATION_ENGINE_VERSION, trace: result.trace, evidence: result.evidence,
-    decisions: result.decisions, usage, steps: result.steps, completed: result.stop_reason === "model_done",
+    decisions: result.decisions, usage, steps: result.steps, completed: result.stop_reason === "model_done" && result.validation !== "withheld",
+    validation: result.validation,
     stop_reason: result.stop_reason, language };
 }

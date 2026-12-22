@@ -1,7 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { investigate } from "@/lib/agent/investigate";
-import { DiagnosisValidationError } from "@/lib/agent/diagnosisValidation";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
 import { requestHasIncidentDataAccess } from "@/lib/incidentAccess";
 import { loadTelemetryConfig, TelemetryConfigError } from "@/lib/telemetry/config";
@@ -81,6 +80,7 @@ export async function POST(req: NextRequest) {
     return ctx.response(Response.json(result), {
       steps: result.steps,
       completed: result.completed,
+      validation: result.validation,
       model_calls: result.usage.model_calls,
     });
   } catch (err) {
@@ -100,10 +100,6 @@ export async function POST(req: NextRequest) {
     if (err instanceof TelemetryConfigError) {
       ctx.log("error", "telemetry_misconfigured", { error: detail });
       return ctx.response(apiError(503, "TELEMETRY_MISCONFIGURED", "Live telemetry is misconfigured on the server. Check the server logs.", { requestId: ctx.requestId }));
-    }
-    if (err instanceof DiagnosisValidationError) {
-      ctx.log("warn", "investigation_diagnosis_rejected", { issue_count: err.issues.length });
-      return ctx.response(apiError(502, "DIAGNOSIS_REJECTED", "The diagnosis failed evidence checks and was withheld. Please retry or gather more evidence.", { requestId: ctx.requestId }));
     }
     ctx.log("error", "investigation_failed", { error: detail });
     return ctx.response(apiError(502, "INVESTIGATION_FAILED", "Investigation provider failed. Please try again.", { requestId: ctx.requestId }));

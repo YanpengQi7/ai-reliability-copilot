@@ -52,6 +52,9 @@ export type InvestigationResult = {
   trace: TraceStep[];
   usage: UsageTotals;
   steps: number; // model-loop iterations actually run
+  // passed = first diagnosis passed the evidence checks; corrected = passed after one correction;
+  // withheld = could not be corrected, so diagnosis is a placeholder and only the evidence is returned.
+  validation: "passed" | "corrected" | "withheld";
   completed: boolean; // false = hit step cap / budget cap before the model was done
   stop_reason: "single_pass" | "model_done" | "step_cap" | "no_progress" | "budget_cap";
   language: OutputLanguage;

@@ -3,6 +3,7 @@ import { alertEvidence, evidenceItem } from "./evidence";
 import { runInvestigation } from "./runtime";
 import type { InvestigationModel } from "./runtime";
 import { DiagnosisSchema } from "./diagnosis";
+import { DiagnosisValidationError } from "./diagnosisValidation";
 const alert = { service: "checkout", symptoms: "Timeouts", at: "2026-09-01T00:00:00.000Z" };
 const future = evidenceItem({ id: "future", kind: "metric", source: "fixture", service: alert.service, text: "Private future recovery", observed_at: "2026-09-02T00:00:00.000Z", available_at: alert.at });
 
@@ -55,5 +56,12 @@ describe("shared runtime evidence ingestion", () => {
     expect(result.stop_reason).toBe("model_done");
     expect(result.evidence.map(item => item.id)).toEqual(["alert-context", valid.id]);
     expect(result.diagnosis.claims[0].evidence_ids).toEqual([valid.id]);
+  });
+  it("does not correct a rejected diagnosis unless asked, so evals measure first answers", async () => {
+    const call = vi.fn(async (schema: unknown) => Object.is(schema, DiagnosisSchema)
+      ? { summary: "x", conclusion_status: "tentative", severity: null, severity_reasoning: "", root_causes: [], claims: [{ id: "c1", text: "x", kind: "observed", evidence_ids: ["unseen"] }], mitigation_plan: [], missing_information: [] }
+      : { hypotheses: [], done: true, tool: "get_metrics", query: "", reason: "" });
+    await expect(runInvestigation({ input: { raw_context: "" }, alert, initialEvidence: [alertEvidence(alert)], model: { call } as InvestigationModel })).rejects.toBeInstanceOf(DiagnosisValidationError);
+    expect(call).toHaveBeenCalledTimes(2);
   });
 });

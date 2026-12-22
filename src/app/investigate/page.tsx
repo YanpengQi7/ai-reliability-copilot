@@ -41,6 +41,7 @@ const LABELS = {
     supporting: "Supporting evidence", refuting: "Contradicting evidence", noRefs: "None cited", unavailable: "unavailable", ambiguous: "ambiguous record", open: "Open evidence",
     kinds: { observed: "Observed", derived: "Derived", inference: "Inference", hypothesis: "Hypothesis" },
     conclusion: { supported: "Supported", tentative: "Tentative", insufficient_evidence: "Insufficient evidence" },
+    corrected: "The first draft failed the evidence checks. This diagnosis was corrected once and passed them.", withheld: "The diagnosis failed the evidence checks and could not be corrected, so it is not shown. Review the collected evidence below or run again.",
     complete: "Completed", partial: "Incomplete investigation", stopReason: "Stopped because", steps: "Investigation steps", calls: "Model calls", toolCalls: "Successful reads", tokens: "Tokens", cost: "Cost",
     statuses: { ok: "Read succeeded", empty: "No data", refused: "Refused", error: "Read failed" },
   },
@@ -55,6 +56,7 @@ const LABELS = {
     supporting: "支持证据", refuting: "反证", noRefs: "未引用", unavailable: "不可用", ambiguous: "记录存在歧义", open: "打开证据",
     kinds: { observed: "观察", derived: "计算", inference: "推断", hypothesis: "假设" },
     conclusion: { supported: "有证据支持", tentative: "暂定", insufficient_evidence: "证据不足" },
+    corrected: "初稿未通过证据校验；当前诊断经过一次修正后已通过。", withheld: "诊断未通过证据校验，且修正未成功，因此不予显示。请查看下方已收集的证据，或重新调查。",
     complete: "已完成", partial: "调查未完成", stopReason: "停止原因", steps: "调查步骤", calls: "模型调用", toolCalls: "成功读取", tokens: "Token", cost: "费用",
     statuses: { ok: "读取成功", empty: "无数据", refused: "已拒绝", error: "读取失败" },
   },
@@ -385,6 +387,9 @@ export default function InvestigatePage() {
               <span>{labels.cost}: <b className="text-neutral-200">${result.usage.cost_usd.toFixed(5)}</b></span>
               <span className={result.completed ? "text-emerald-300" : "font-medium text-amber-300"}>{result.completed ? labels.complete : labels.partial}</span>
             </div>
+
+            {result.validation === "withheld" && <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">{labels.withheld}</p>}
+            {result.validation === "corrected" && <p className="text-sm text-neutral-400">{labels.corrected}</p>}
 
             <InvestigationExport key={snapshot.runId} result={result} context={snapshot.context} />
 

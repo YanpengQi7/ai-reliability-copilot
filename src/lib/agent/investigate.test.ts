@@ -7,7 +7,6 @@ import { investigate } from "./investigate";
 import { evidenceItem } from "./evidence";
 import { DiagnosisSchema, type Diagnosis } from "./diagnosis";
 import type { InvestigationModel } from "./runtime";
-import { DiagnosisValidationError } from "./diagnosisValidation";
 
 const diagnosis: Diagnosis = { summary: "Scope is unverified", conclusion_status: "insufficient_evidence", severity: null, severity_reasoning: "Missing scope", root_causes: [], claims: [], mitigation_plan: [], missing_information: ["Affected users"] };
 const at = "2026-09-01T00:00:00.000Z";
@@ -82,12 +81,32 @@ describe("production shared investigator", () => {
     await expect(investigate({ input: { service: "checkout", raw_context: "" }, modelClient: { call } })).rejects.toBe(failure);
     expect(call).toHaveBeenCalledTimes(1);
   });
-  it("withholds a final diagnosis with fabricated citations without a repair call", async () => {
-    const invalid = { ...diagnosis, claims: [{ id: "c1", text: "A private invented measurement", kind: "observed", evidence_ids: ["never-read"] }] };
-    vi.mocked(generateText).mockResolvedValueOnce({ output: plan(true), totalUsage: { inputTokens: 2, outputTokens: 3 } } as never)
-      .mockResolvedValueOnce({ output: invalid, totalUsage: { inputTokens: 4, outputTokens: 5 } } as never);
-    await expect(investigate({ input: { service: "checkout", raw_context: "" } })).rejects.toBeInstanceOf(DiagnosisValidationError);
-    expect(generateText).toHaveBeenCalledTimes(2);
+  const fabricated = { ...diagnosis, claims: [{ id: "c1", text: "A private invented measurement", kind: "observed", evidence_ids: ["never-read"] }] };
+  const reply = (output: unknown) => ({ output, totalUsage: { inputTokens: 4, outputTokens: 5 } }) as never;
+  it("corrects a rejected diagnosis once, telling the model which checks failed", async () => {
+    vi.mocked(generateText).mockResolvedValueOnce(reply(plan(true))).mockResolvedValueOnce(reply(fabricated)).mockResolvedValueOnce(reply(diagnosis));
+    const result = await investigate({ input: { service: "checkout", raw_context: "" } });
+    expect(generateText).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(vi.mocked(generateText).mock.calls[2][0].prompt as string).validation_errors).toEqual([{ path: "claims.0", category: "invalid_claim", reason: "unknown_reference" }]);
+    expect(result).toMatchObject({ validation: "corrected", completed: true, diagnosis, usage: { model_calls: 3 } });
+  });
+  it("returns the evidence but none of the rejected text when the correction also fails", async () => {
+    vi.mocked(generateText).mockResolvedValueOnce(reply(plan(true))).mockResolvedValueOnce(reply(fabricated)).mockResolvedValueOnce(reply(fabricated));
+    const result = await investigate({ input: { service: "checkout", raw_context: "Only tenant A fails" } });
+    expect(generateText).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ validation: "withheld", completed: false, analysis: { severity: null, root_causes: [], mitigation_plan: [] } });
+    expect(result.evidence?.map(item => item.id)).toEqual(["alert-context", "user-context"]);
+    expect(JSON.stringify(result)).not.toContain("private invented");
+  });
+  it("still returns the evidence when the correction call itself fails", async () => {
+    vi.mocked(generateText).mockResolvedValueOnce(reply(plan(true))).mockResolvedValueOnce(reply(fabricated)).mockRejectedValueOnce(new Error("provider unavailable"));
+    expect((await investigate({ input: { service: "checkout", raw_context: "" } })).validation).toBe("withheld");
+  });
+  it("reports cancellation during the correction as cancellation", async () => {
+    const controller = new AbortController(), cancellation = new Error("request cancelled");
+    vi.mocked(generateText).mockResolvedValueOnce(reply(plan(true))).mockResolvedValueOnce(reply(fabricated))
+      .mockImplementationOnce(async () => { controller.abort(cancellation); throw cancellation; });
+    await expect(investigate({ input: { raw_context: "" }, abortSignal: controller.signal })).rejects.toBe(cancellation);
   });
   it("keeps checkpoint consumers from modifying live evidence or decisions", async () => {
     const result = await investigate({ input: { service: "checkout", raw_context: "" }, modelClient: client(() => plan(true)),
