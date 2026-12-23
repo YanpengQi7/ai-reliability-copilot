@@ -246,6 +246,8 @@ export type DispatchContext = {
 
 /** The same read-only boundary serves immutable eval snapshots and future authorized connectors. */
 export interface TelemetryAdapter {
+  /** Reads worth doing before any planning, and tools that cannot return anything, with the reason. */
+  sources?(): { overview: string[]; unavailable: Record<string, string> };
   read(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<EvidenceItem[]>;
 }
 

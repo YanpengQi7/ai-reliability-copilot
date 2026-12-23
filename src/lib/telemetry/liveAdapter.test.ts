@@ -132,6 +132,33 @@ describe("live Loki reads", () => {
   });
 });
 
+describe("busy and varied logs", () => {
+  const line = (n: number, text: string): [string, string] => [String(atNs - BigInt(n)), text];
+  it("finds an older error that the newest lines do not reach", async () => {
+    const newest = Array.from({ length: 500 }, (_, i) => line(i, `INFO request ${i} done`));
+    fetchMock.mockImplementation(async url => new URL(url).searchParams.get("query")!.includes("fatal") ? streams(line(9_000, "ERROR engine died")) : streams(...newest));
+    const step = await run("get_logs", { service: "checkout" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(step.evidence!.map(e => e.text)).toEqual(["ERROR engine died", expect.stringContaining("500 similar lines")]);
+  });
+  it("keeps the newest lines when the error read fails, and skips it when all lines fit", async () => {
+    const newest = Array.from({ length: 500 }, (_, i) => line(i, `ERROR request ${i} failed`));
+    fetchMock.mockImplementation(async url => new URL(url).searchParams.get("query")!.includes("fatal") ? new Response("", { status: 500 }) : streams(...newest));
+    expect((await run("get_logs", { service: "checkout" })).observation).toContain("counts cover only the newest 500 lines");
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => streams(line(1, "INFO ok")));
+    await run("get_logs", { service: "checkout" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("accounts for every pattern when details do not fit", async () => {
+    const names = ["alpha", "bravo", "cargo", "delta", "eagle", "forge", "glide", "hotel", "index", "joker", "kappa", "lemon"];
+    fetchMock.mockImplementation(async () => streams(...names.map((name, i) => line(i, `ERROR component ${name} failed ${"while handling a request ".repeat(8)}`))));
+    const step = await run("get_logs", { service: "checkout" });
+    expect(step.reason).toBeUndefined();
+    for (const name of names) expect(step.observation).toContain(`component ${name}`);
+  });
+});
+
 describe("credential redaction", () => {
   it.each([
     "ERROR login failed password=hunter2secret user=a",

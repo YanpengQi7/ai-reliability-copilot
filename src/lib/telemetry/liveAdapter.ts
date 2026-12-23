@@ -14,6 +14,19 @@ import { readPrometheusMetrics } from "./prometheus";
 export class LiveTelemetryAdapter implements TelemetryAdapter {
   constructor(private readonly config: TelemetryConfig, private readonly opts: { at: string; allowInternalKb: boolean }) {}
 
+  sources() {
+    const { prometheus, loki } = this.config;
+    return {
+      overview: [...(prometheus ? ["get_metrics"] : []), ...(loki ? ["get_logs"] : [])],
+      unavailable: {
+        ...(prometheus ? {} : { get_metrics: "No metrics source is connected" }),
+        ...(loki ? {} : { get_logs: "No log source is connected" }),
+        get_deploy_history: "No deploy history source is connected",
+        ...(this.opts.allowInternalKb ? {} : { search_runbooks: "Private knowledge retrieval is unavailable for this caller" }),
+      } as Record<string, string>,
+    };
+  }
+
   async read(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<EvidenceItem[]> {
     signal?.throwIfAborted();
     const { at } = this.opts, { prometheus, loki } = this.config;

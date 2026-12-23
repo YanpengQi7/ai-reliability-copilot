@@ -65,3 +65,40 @@ describe("shared runtime evidence ingestion", () => {
     expect(call).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("sources that are not connected", () => {
+  const answer = { summary: "Scope unresolved", conclusion_status: "insufficient_evidence", severity: null, severity_reasoning: "Missing scope", root_causes: [], claims: [], mitigation_plan: [], missing_information: ["Scope"] };
+  const metric = evidenceItem({ ...future, id: "metric-1", observed_at: alert.at, available_at: alert.at, text: "error_ratio = 9 %" });
+  const recorder = () => {
+    const calls: { kind: string; system: string; prompt: Record<string, unknown> }[] = [];
+    const model: InvestigationModel = { async call(schema, system, prompt) {
+      const kind = Object.is(schema, DiagnosisSchema) ? "diagnosis" : "plan";
+      calls.push({ kind, system, prompt: JSON.parse(prompt) });
+      return schema.parse(kind === "diagnosis" ? answer : { hypotheses: [], done: true, tool: "get_metrics", query: "", reason: "Enough" });
+    } };
+    return { calls, model };
+  };
+  it("reads the overview before planning and names what is missing", async () => {
+    const { calls, model } = recorder(), read = vi.fn(async () => [metric]);
+    const unavailable = { get_logs: "No log source is connected" };
+    const result = await runInvestigation({ input: { raw_context: "", service: alert.service }, alert, initialEvidence: [alertEvidence(alert)], model, adapter: { read, sources: () => ({ overview: ["get_metrics"], unavailable }) } });
+    expect(read).toHaveBeenCalledOnce();
+    expect(calls.map(c => c.kind)).toEqual(["plan", "diagnosis"]);
+    expect(JSON.stringify(calls[0].prompt.evidence)).toContain("error_ratio = 9 %");
+    for (const c of calls) expect(c.prompt.unavailable_tools).toEqual([{ tool: "get_logs", reason: unavailable.get_logs }]);
+    expect(calls[0].system).toContain("never choose one");
+    expect(result.stop_reason).toBe("model_done");
+  });
+  it("goes straight to one diagnosis for a pasted incident with nothing connected", async () => {
+    const { calls, model } = recorder();
+    const result = await runInvestigation({ input: { raw_context: "Timeouts since 10:00", service: alert.service }, alert, initialEvidence: [alertEvidence(alert)], model, allowInternalKb: false });
+    expect(calls.map(c => c.kind)).toEqual(["diagnosis"]);
+    expect(result).toMatchObject({ stop_reason: "single_pass", trace: [], steps: 0 });
+  });
+  it("leaves adapters that do not describe their sources unchanged", async () => {
+    const { calls, model } = recorder(), read = vi.fn(async () => [metric]);
+    await runInvestigation({ input: { raw_context: "" }, alert, initialEvidence: [alertEvidence(alert)], model, adapter: { read } });
+    expect(read).not.toHaveBeenCalled();
+    expect(calls[0].prompt).not.toHaveProperty("unavailable_tools");
+  });
+});

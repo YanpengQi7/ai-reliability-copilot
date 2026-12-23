@@ -91,7 +91,7 @@ export async function investigate(opts: InvestigateOptions): Promise<Investigati
     });
   return { analysis: presentDiagnosis(result.diagnosis, result.stop_reason), diagnosis: result.diagnosis,
     engine_version: INVESTIGATION_ENGINE_VERSION, trace: result.trace, evidence: result.evidence,
-    decisions: result.decisions, usage, steps: result.steps, completed: result.stop_reason === "model_done" && result.validation !== "withheld",
+    decisions: result.decisions, usage, steps: result.steps, completed: ["model_done", "single_pass"].includes(result.stop_reason) && result.validation !== "withheld",
     validation: result.validation,
     stop_reason: result.stop_reason, language };
 }

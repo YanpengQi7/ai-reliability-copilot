@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DecisionSchema, DiagnosisSchema, type Decision, type Diagnosis } from "./diagnosis";
-import { DIAGNOSIS_PROMPT, PLANNER_PROMPT, REPAIR_PROMPT } from "./diagnosisPrompt";
+import { DIAGNOSIS_PROMPT, PLANNER_PROMPT, REPAIR_PROMPT, UNAVAILABLE_PROMPT } from "./diagnosisPrompt";
 import { assertEvidenceAt, conclusionEvidence, formatEvidence, mergeEvidence, type EvidenceItem } from "./evidence";
 import { dispatchTool, type DispatchContext, type TelemetryAdapter } from "./tools";
 import { Scratchpad } from "./state";
@@ -32,6 +32,24 @@ export type RuntimeOptions = {
   repairInvalid?: boolean;
   onCheckpoint?: (state: InvestigationState) => void;
 };
+
+const READ_TOOLS = ["get_metrics", "get_logs", "get_deploy_history", "search_runbooks"] as const;
+
+function toolInput(tool: string, query: string, service: string): Record<string, unknown> {
+  if (tool === "search_runbooks") return { query: query || service, limit: 4 };
+  if (tool === "get_metrics") return { service, filter: query };
+  if (tool === "get_logs") return { service, query, limit: 12 };
+  return { service };
+}
+
+function readableSources(opts: RuntimeOptions): { overview: string[]; unavailable: Record<string, string> } {
+  if (opts.adapter) return opts.adapter.sources?.() ?? { overview: [], unavailable: {} };
+  const unavailable: Record<string, string> = {};
+  // A pasted incident without live telemetry has nothing behind these tools.
+  if (!opts.input.scenarioSlug) for (const tool of READ_TOOLS.slice(0, 3)) unavailable[tool] = "No live source is connected; use the supplied context";
+  if (opts.allowInternalKb === false) unavailable.search_runbooks = "Private knowledge retrieval is unavailable for this caller";
+  return { overview: [], unavailable };
+}
 
 /** Production and replay use exactly this planner, read policy and diagnosis call. */
 export async function runInvestigation(opts: RuntimeOptions): Promise<InvestigationState & { diagnosis: Diagnosis; corrected: boolean }> {
@@ -66,23 +84,27 @@ export async function runInvestigation(opts: RuntimeOptions): Promise<Investigat
   if (mode === "workflow") {
     for (const tool of ["get_metrics", "get_logs", "get_deploy_history", "search_runbooks"]) await read(tool, tool === "search_runbooks" ? { query: opts.alert.service, limit: 4 } : { service: opts.alert.service });
   }
-  if (mode === "agentic") {
+  const sources = mode === "agentic" ? readableSources(opts) : { overview: [], unavailable: {} };
+  const unavailable = Object.entries(sources.unavailable).map(([tool, reason]) => ({ tool, reason }));
+  const notConnected = unavailable.length ? { unavailable_tools: unavailable } : {};
+  if (mode === "agentic") for (const tool of sources.overview) await read(tool, toolInput(tool, "", opts.alert.service));
+  // With nothing left to read, planning would only add delay and cost.
+  if (mode === "agentic" && unavailable.length < READ_TOOLS.length) {
     state.stop_reason = "step_cap";
     let stalled = 0;
     for (let step = 0; step < maxSteps; step++) {
       opts.abortSignal?.throwIfAborted();
       state.steps++;
       const plan = DecisionSchema.parse(await opts.model.call(DecisionSchema,
-        PLANNER_PROMPT,
-        JSON.stringify({ alert: opts.alert, language, evidence: state.evidence, history: promptTrace(state.trace), ...(opts.useState !== false ? { hypotheses: state.decisions.at(-1)?.hypotheses ?? [] } : {}) }), "generation"));
+        unavailable.length ? `${PLANNER_PROMPT}\n${UNAVAILABLE_PROMPT}` : PLANNER_PROMPT,
+        JSON.stringify({ alert: opts.alert, language, evidence: state.evidence, history: promptTrace(state.trace), ...notConnected, ...(opts.useState !== false ? { hypotheses: state.decisions.at(-1)?.hypotheses ?? [] } : {}) }), "generation"));
       opts.abortSignal?.throwIfAborted();
       const ids = new Set(state.evidence.map(e => e.id));
       if (plan.hypotheses.some(h => [...h.supporting_ids, ...h.refuting_ids].some(id => !ids.has(id)))) throw new Error("Planner cited evidence it has not seen");
       state.decisions.push(plan);
       checkpoint();
       if (plan.done) { state.stop_reason = "model_done"; break; }
-      const input = plan.tool === "search_runbooks" ? { query: plan.query || opts.alert.service, limit: 4 } : plan.tool === "get_metrics" ? { service: opts.alert.service, filter: plan.query } : plan.tool === "get_logs" ? { service: opts.alert.service, query: plan.query, limit: 12 } : { service: opts.alert.service };
-      const found = await read(plan.tool, input);
+      const found = await read(plan.tool, toolInput(plan.tool, plan.query, opts.alert.service));
       stalled = found ? 0 : stalled + 1;
       if (stalled >= 2) { state.stop_reason = "no_progress"; break; }
     }
@@ -91,7 +113,7 @@ export async function runInvestigation(opts: RuntimeOptions): Promise<Investigat
   opts.abortSignal?.throwIfAborted();
   const limitations = state.trace.filter(s => s.status !== "ok" || s.reason === "observation_budget");
   const conclusionInput = { alert: opts.alert, evidence: formatEvidence(state.evidence), language, stop_reason: state.stop_reason,
-    limitations: promptTrace(limitations), ...(opts.useState !== false ? { hypotheses: state.decisions.at(-1)?.hypotheses } : {}) };
+    limitations: promptTrace(limitations), ...notConnected, ...(opts.useState !== false ? { hypotheses: state.decisions.at(-1)?.hypotheses } : {}) };
   let rejection: DiagnosisValidationError, rejected: unknown;
   try {
     const diagnosis = DiagnosisSchema.parse(await opts.model.call(DiagnosisSchema, DIAGNOSIS_PROMPT, JSON.stringify(conclusionInput), "generation"));
