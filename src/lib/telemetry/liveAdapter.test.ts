@@ -103,6 +103,13 @@ describe("wide metric catalogs", () => {
     const step = await run("get_metrics", { service: "checkout" }, wide);
     expect(step.evidence!.find(e => e.measurement)?.measurement!.metric).toBe("metric_3");
   });
+  it("accounts for every metric when none has a baseline and details do not fit", async () => {
+    const cfg = { ...config, ...TelemetryFileSchema.parse({ metrics: Array.from({ length: 12 }, (_, i) => ({ name: `signal_number_${i}`, unit: "requests", window: "1m", query: `m${i}{service="$service"}` })) }) };
+    fetchMock.mockImplementation(async url => new URL(url).searchParams.get("time") === String(Date.parse(at) / 1000) ? vector([{}, "7"]) : vector());
+    const step = await run("get_metrics", { service: "checkout" }, cfg);
+    expect(step.reason).toBeUndefined();
+    for (let i = 0; i < 12; i++) expect(step.observation).toContain(`signal_number_${i} `);
+  });
 });
 
 describe("live Loki reads", () => {

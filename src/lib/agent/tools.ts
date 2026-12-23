@@ -27,6 +27,8 @@ export const LOG_BUDGET_LINES_MAX = 30;
 // Hard cap on the characters of any single observation handed back to the model.
 // Protects the window even if a handler misbehaves. ~4 chars/token heuristic.
 export const MAX_OBSERVATION_CHARS = 2400;
+// What an adapter's records may use together; the rest is room for the omission notice.
+export const EVIDENCE_BUDGET_CHARS = MAX_OBSERVATION_CHARS - 160;
 // How many times the agent may call any single tool before the gate refuses.
 export const PER_TOOL_CALL_CAP = 4;
 
@@ -309,7 +311,7 @@ export async function dispatchTool(
       mergeEvidence(dctx.evidenceRegistry ?? [], candidates);
       const evidence: EvidenceItem[] = [];
       for (const e of candidates) {
-        if (formatEvidence([...evidence, e]).length > MAX_OBSERVATION_CHARS - 160) continue;
+        if (formatEvidence([...evidence, e]).length > EVIDENCE_BUDGET_CHARS) continue;
         evidence.push(e);
       }
       const registry = mergeEvidence(dctx.evidenceRegistry ?? [], evidence);

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { evidenceItem, type EvidenceItem } from "../agent/evidence";
+import { evidenceItem, formatEvidence, type EvidenceItem } from "../agent/evidence";
+import { EVIDENCE_BUDGET_CHARS } from "../agent/tools";
 import { forService, type TelemetryConfig, type TelemetrySource } from "./config";
 import { getTelemetry, TelemetryReadError } from "./http";
 import { redactTelemetry } from "./redact";
@@ -82,12 +83,21 @@ export async function readPrometheusMetrics(config: TelemetryConfig & { promethe
   const readings = results.flatMap(r => r.readings), gaps = results.flatMap(r => r.gap ?? []);
   // With nothing observed at all, report an empty read rather than a list of gaps.
   if (!readings.length && !results.some(r => "error" in r)) return [];
-  if (filter || readings.length + gaps.length <= MAX_DETAILED_ITEMS) return [...readings.map(r => r.evidence), ...gaps.map(text => item(text))];
-  const steady = readings.filter(r => r.change < STEADY_CHANGE);
-  const changed = readings.filter(r => r.change >= STEADY_CHANGE).sort((a, b) => b.change - a.change);
-  return [
-    ...(gaps.length ? [item(gaps.join(" "))] : []),
+  const detailAll = Boolean(filter) || readings.length + gaps.length <= MAX_DETAILED_ITEMS;
+  const steady = detailAll ? [] : readings.filter(r => r.change < STEADY_CHANGE);
+  const changed = detailAll ? readings : readings.filter(r => r.change >= STEADY_CHANGE).sort((a, b) => b.change - a.change);
+  const head = [
+    ...(detailAll ? gaps.map(text => item(text)) : gaps.length ? [item(gaps.join(" "))] : []),
     ...(steady.length ? [item(`Changed less than ${STEADY_CHANGE * 100}% from ${config.baseline_minutes}m earlier: ${steady.map(r => r.brief).join("; ")}. Filter by name for details.`)] : []),
-    ...changed.map(r => r.evidence),
   ];
+  const withDetails = (count: number) => [
+    ...head,
+    ...(count < changed.length ? [item(`Also changed, or without a baseline: ${changed.slice(count).map(r => r.brief).join("; ")}. Filter by name for details.`)] : []),
+    ...changed.slice(0, count).map(r => r.evidence),
+  ];
+  // Records over the budget are dropped from the end. Shorten them instead: a
+  // service with no history has no steady metrics, and a failing check was lost.
+  let count = changed.length;
+  while (count > 0 && formatEvidence(withDetails(count)).length > EVIDENCE_BUDGET_CHARS) count--;
+  return withDetails(count);
 }
