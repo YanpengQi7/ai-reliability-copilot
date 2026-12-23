@@ -1,6 +1,6 @@
 # Connect a vLLM server
 
-vLLM can look healthy while its engine is stuck: `/health` says 200 and nothing is queued. These settings add a check that makes the engine produce a token, so the investigator can see the difference. [What we measured](../notes/reports/vllm-fault-eval.md).
+vLLM can look healthy while its engine is stuck: `/health` says 200 and nothing is queued. These settings add a check that the engine itself has to answer, so the investigator can see the difference. [What we measured](../notes/reports/vllm-fault-eval.md).
 
 You need Prometheus and its [blackbox exporter](https://github.com/prometheus/blackbox_exporter).
 
@@ -40,7 +40,9 @@ scrape_configs:
       - { target_label: __address__, replacement: "blackbox:9115" }
 ```
 
-The check fails on purpose while vLLM's sleep mode is on. It runs one tiny request every 15 seconds.
+The check fails on purpose while vLLM's sleep mode is on. It needs vLLM 0.35.0 or later; older versions answer 404.
+
+What `/health_generate` does in 0.35.0: an idle engine runs one dummy forward pass, and a busy engine only answers that it is busy. So it notices an engine that has stopped, but not a scheduler that keeps running without serving the waiting requests. For that, look at `requests_waiting` together with `generation_tokens`.
 
 ## 3. The investigator
 
@@ -61,6 +63,6 @@ Check what the model would see, without calling a model:
 npm run telemetry:check -- --service chat
 ```
 
-`generate_check = 1` means the engine works. If `generate_check` has no samples, the blackbox job is not set up, and a stuck engine can be missed.
+`generate_check = 1` means the engine answered. If `generate_check` has no samples, the blackbox job is not set up, and a stuck engine can be missed.
 
 With several replicas under one `service` label, `metrics_endpoint_up` and `generate_check` are listed per instance. The other signals are added up, so one stuck replica shows only in those two.

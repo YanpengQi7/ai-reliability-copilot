@@ -15,7 +15,7 @@ A read-only agent collects metrics, logs, deploys and runbooks. It returns likel
 
 **On recorded failures of a real vLLM server** (2026-12-22, Claude Opus 5.6, 11 cases, 3 runs each), the metrics you connect mattered most. This is how often the right cause came first when the engine was stuck but the API still answered:
 
-| Stuck engine | API metrics only | With a check that generates a token |
+| Stuck engine | API metrics only | With a check the engine must answer |
 |---|---:|---:|
 | Nothing shown as running | 0 of 3 | 3 of 3 |
 | Requests shown as running | 3 of 3 | 3 of 3 |

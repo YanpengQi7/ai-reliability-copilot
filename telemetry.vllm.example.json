@@ -2,7 +2,7 @@
   "baseline_minutes": 60,
   "metrics": [
     {"name": "metrics_endpoint_up", "description": "1 = the server answers /metrics", "unit": "bool", "window": "now", "query": "up{service=\"$service\",job=\"vllm\"}"},
-    {"name": "generate_check", "description": "1 = the engine produced a token when asked", "unit": "bool", "window": "now", "query": "probe_success{service=\"$service\"}"},
+    {"name": "generate_check", "description": "1 = the engine answered /health_generate", "unit": "bool", "window": "now", "query": "probe_success{service=\"$service\"}"},
     {"name": "generation_tokens", "description": "tokens produced, throughput", "unit": "tokens/s", "window": "1m", "query": "sum(rate(vllm:generation_tokens_total{service=\"$service\"}[1m]))"},
     {"name": "first_tokens", "description": "requests that received a first token", "unit": "req/s", "window": "1m", "query": "sum(rate(vllm:time_to_first_token_seconds_count{service=\"$service\"}[1m]))"},
     {"name": "first_token_p99", "description": "time to first token, latency", "unit": "s", "window": "1m", "query": "histogram_quantile(0.99, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{service=\"$service\"}[1m])))"},

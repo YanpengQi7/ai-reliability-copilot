@@ -1,6 +1,6 @@
 # Can the investigator diagnose a stuck vLLM server?
 
-Yes, if something checks that the engine can still produce a token. Signals from the API side alone often point away from the server. The test also found a bug in our own adapter, which hid that check from the model.
+Yes, if something checks that the engine itself still answers. Signals from the API side alone often point away from the server. The test also found a bug in our own adapter, which hid that check from the model.
 
 ## Setup
 
