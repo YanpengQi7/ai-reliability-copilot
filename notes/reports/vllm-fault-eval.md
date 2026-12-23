@@ -1,58 +1,65 @@
 # Can the investigator diagnose a stuck vLLM server?
 
-Yes, if it can see whether requests turn into tokens. With only the usual API signals it did not blame the server, but it also did not claim that all was well: it said the evidence was not enough.
+Yes, if something checks that the engine can still produce a token. Signals from the API side alone often point away from the server. The test also found a bug in our own adapter, which hid that check from the model.
 
 ## Setup
 
-- **Faults:** `/metrics` recordings from a real vLLM 0.35.0 server, from [inference-outage-lab](https://github.com/YanpengQi7/inference-outage-lab). The engine or the whole process was frozen with `SIGSTOP`, or the server got too much load.
+- **Faults:** `/metrics` recordings from a real vLLM 0.35.0 server, from [inference-outage-lab](https://github.com/YanpengQi7/inference-outage-lab).
 - **Path:** recordings are loaded into Prometheus 3.17.0 and read through the production adapter and investigator. No logs, deploy history or runbooks were available.
 - **Model:** `claude-opus-5-6` through isolated `claude -p` calls, with no tools and no project files. One correction of an invalid answer is allowed, as in the app.
-- **Alert, the same for every case:** users say chat replies are slow or never arrive. It is read 90 seconds into the fault.
+- **Alert, the same for every case:** users say chat replies are slow or never arrive.
 - **Score:** a separate call labels each proposed cause without seeing the case. A hit means the first cause has the right label.
 
-Three sets of signals were compared:
-
-| Set | Signals |
+| Signal set | Signals |
 | --- | --- |
 | `api-only` | `/metrics` up, `/health`, running, waiting, all HTTP responses by status, first-token p99 |
 | `api-by-path` | the same, but HTTP responses count only the completion endpoints |
 | `engine` | `api-only` plus tokens per second, first tokens per second, and a `/health_generate` check |
 
+The first five cases were used while building the test. The answers for the other six were committed before any of them was diagnosed (`evals/vllm-holdout-plan.json`).
+
 ## Results
 
-First cause correct, 3 repeats each:
+First cause correct, out of 3 repeats:
 
-| Case | `api-only` | `api-by-path` | `engine` |
-| --- | --- | --- | --- |
-| Engine stuck, nothing shown as running | **0/3** | 3/3 | 3/3 |
-| Engine stuck, 2 requests shown as running | 3/3 | 3/3 | 3/3 |
-| Whole server frozen | 3/3 | 3/3 | 3/3 |
-| Overload | 3/3 | 3/3 | 3/3 |
-| Healthy server, same alert | 2/3 | 3/3 | 3/3 |
+| Case | `api-only` | `api-by-path` | `engine` | `engine`, adapter fixed |
+| --- | --- | --- | --- | --- |
+| Engine stuck, nothing shown as running | 0 | 3 | 3 | 3 |
+| Engine stuck, 2 requests shown as running | 3 | 3 | 3 | 3 |
+| Whole server frozen | 3 | 3 | 3 | 3 |
+| Overload | 3 | 3 | 3 | 3 |
+| Healthy server, same alert | 2 | 3 | 3 | 3 |
+| *New:* engine stuck, no traffic | **0** | **0** | 3 | 3 |
+| *New:* engine stuck for only 35 seconds | **0** | **0** | **1** | 3 |
+| *New:* engine process killed | 3 | 3 | 3 | 3 |
+| *New:* requests stop arriving, server healthy | 3 | 2 | 3 | 3 |
+| *New:* KV cache full | 3 | 3 | not run | 3 |
+| *New:* very long prompts | 3 | 3 | 3 | 3 |
 
-- **The miss:** with `api-only`, the first guess was that requests never reached the server. A stuck engine was always the second guess. The model noted that the 200 responses might be only health checks, which that query cannot rule out.
-- **The smallest fix:** count only completion requests. Then "200 responses but no first tokens" is visible.
-- **What the engine signals add:** certainty. For the stuck engine, `api-by-path` answers were still `insufficient_evidence` with no severity. `engine` answers were `tentative`.
-- No wrong cause was ever marked `supported`. No correct one was either.
+- **A better query was not enough.** On the first five cases, counting only completion requests fixed the one miss. On the new cases it did not help: it needs traffic, and it needs the fault to be older than the 1 minute window.
+- **The generate check is what separates the cases.** A stuck engine with no traffic and a healthy server with no traffic look the same from the API side.
+- **The adapter was dropping it.** A service with no earlier data has no "steady" metrics, so all nine were written out in full. They did not fit the observation budget, and the last three were dropped, the generate check among them. The investigator was told that records were omitted, but in two of three runs it did not find them. The adapter now shortens records instead of dropping them.
+- **The model did not claim more than it knew.** No answer in any run was marked `supported`, right or wrong. All 19 wrong first causes came with `insufficient_evidence`.
 
 ## Use it
 
-`evals/vllm-engine.config.json` works as a `TELEMETRY_CONFIG`. Change the `service` label to match your Prometheus. `health_check` and `generate_check` need a blackbox exporter with a `probe` label. If you have one, also limit `http_responses` to the completion endpoints, as `evals/vllm-api-by-path.config.json` does.
+`evals/vllm-engine.config.json` works as a `TELEMETRY_CONFIG`. Change the `service` label to match your Prometheus. `health_check` and `generate_check` need a blackbox exporter with a `probe` label.
 
 ## Limits
 
-- Five cases from four recordings. Repeats of one case are not independent, so read this as five results, not 45.
-- `api-by-path` was added after a 10-trial pilot showed the miss. It has not been tested on unseen faults.
-- The healthy case has no earlier baseline, because it is read before the fault.
+- Eleven cases from ten recordings, each made once. Repeats of one case are not independent, so read this as eleven results.
+- The 35 second case led to the adapter fix, so its 3 of 3 afterwards is not an unseen result.
+- The two API sets were not run again after the fix. Their six signals always fit the budget, so the fix does not change what they show.
 - The labels come from the same model as the diagnosis. No one else has reviewed them.
-- `SIGSTOP` on a Mac is not a real GPU hang.
+- `SIGSTOP` on a Mac is not a real GPU hang. The model served is very small.
+- The `engine` set contains a check made for this fault. The result says the check is worth having and that the investigator uses it, not that the model finds hidden faults.
 
 Per-trial answers and evidence: [`evals/public/vllm-faults.json`](../../evals/public/vllm-faults.json).
 
 ## Reproduce
 
 ```bash
-npm run evals:vllm -- --id=my-run --repeats=3 --recordings=../inference-outage-lab/slo/recorded \
+npm run evals:vllm -- --id=my-run --set=holdout --repeats=3 --recordings=../inference-outage-lab/slo/recorded \
   --prometheus=./prometheus --promtool=./promtool
 ```
 
