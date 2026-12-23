@@ -1,0 +1,15 @@
+{
+  "baseline_minutes": 60,
+  "metrics": [
+    {"name": "metrics_endpoint_up", "description": "1 = the server answers /metrics", "unit": "bool", "window": "now", "query": "up{service=\"$service\",job=\"vllm\"}"},
+    {"name": "generate_check", "description": "1 = the engine produced a token when asked", "unit": "bool", "window": "now", "query": "probe_success{service=\"$service\"}"},
+    {"name": "generation_tokens", "description": "tokens produced, throughput", "unit": "tokens/s", "window": "1m", "query": "sum(rate(vllm:generation_tokens_total{service=\"$service\"}[1m]))"},
+    {"name": "first_tokens", "description": "requests that received a first token", "unit": "req/s", "window": "1m", "query": "sum(rate(vllm:time_to_first_token_seconds_count{service=\"$service\"}[1m]))"},
+    {"name": "first_token_p99", "description": "time to first token, latency", "unit": "s", "window": "1m", "query": "histogram_quantile(0.99, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{service=\"$service\"}[1m])))"},
+    {"name": "completion_responses", "description": "finished completion http requests by status, errors", "unit": "req/s", "window": "1m", "query": "sum by (status) (rate(http_requests_total{service=\"$service\",handler=~\"/v1/(chat/)?completions\"}[1m]))"},
+    {"name": "requests_running", "description": "requests in the engine", "unit": "requests", "window": "now", "query": "sum(vllm:num_requests_running{service=\"$service\"})"},
+    {"name": "requests_waiting", "description": "queue length", "unit": "requests", "window": "now", "query": "sum(vllm:num_requests_waiting{service=\"$service\"})"},
+    {"name": "kv_cache_usage", "description": "share of the KV cache in use, memory", "unit": "ratio", "window": "now", "query": "max(vllm:kv_cache_usage_perc{service=\"$service\"})"},
+    {"name": "preemptions", "description": "requests pushed out of the KV cache", "unit": "per second", "window": "1m", "query": "sum(rate(vllm:num_preemptions_total{service=\"$service\"}[1m]))"}
+  ]
+}

@@ -6292,6 +6292,2223 @@
         }
       ],
       "adapter": "after-fix"
+    },
+    {
+      "id": "r6-opus-agent",
+      "set": "all",
+      "at": "2026-12-23T16:24:58.000Z",
+      "model": "claude-opus-5-6",
+      "mode": "agentic",
+      "telemetry": "recorded vLLM metrics replayed through Prometheus",
+      "summary": {
+        "engine": {
+          "fault_trials": 9,
+          "top1": 9,
+          "top1_and_supported": 0,
+          "wrong_but_supported": 0,
+          "withheld": 0,
+          "errors": 0,
+          "control_trials": 2,
+          "control_false_cause": 0
+        }
+      },
+      "rows": [
+        {
+          "arm": "engine",
+          "service": "chat-amber",
+          "recording": "stuck",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "engine_stuck",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM engine loop is hung or stalled while the HTTP front end stays alive. The 0 running / 0 waiting gauges could then be stale.",
+            "Requests are accepted over HTTP but fail or get stuck before engine scheduling, for example in tokenization, input processing or front-end-to-engine messaging. The 0 running / 0 waiting gauges would then be accurate.",
+            "No generation traffic is reaching the server because of an upstream routing or client problem, so zero tokens reflects idleness. This is less likely."
+          ],
+          "steps": 1,
+          "ms": 34881,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 2.02.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1.",
+            "http_responses{status=\"2xx\"} = 2 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-amber has stopped generating. Token output and first tokens are both 0 over the last 1m, and the generate probe now fails, though it passed 2m earlier. The health check and metrics endpoint are still up and 2xx responses continue, so health-only monitoring would miss this. The leading but unproven explanation is a stalled vLLM engine behind a live HTTP front end. A fault before engine scheduling is also possible. The trigger is unknown.",
+          "missing": [
+            "Server and engine logs (no log source is connected)",
+            "Recent deploy or configuration changes (no deploy history source is connected)",
+            "Runbooks for this service (private knowledge retrieval is unavailable)",
+            "GPU utilization, memory and Xid/driver errors",
+            "2xx responses split by route, and whether chat streams return 200 without tokens",
+            "Current first-token latency: first_token_p99 is NaN, so it is not usable",
+            "Whether chat is classed as a critical user path",
+            "Share of users affected and the exact start time",
+            "Whether a standby server exists"
+          ],
+          "actions": [
+            "Before any restart, have an operator quickly save server logs, stack dumps of the API and engine processes, and GPU state.",
+            "If a direct generate request also fails, have an operator restart the vLLM server with its current configuration. Confirm recovery with a passing generate probe and nonzero first tokens and generation tokens, not /health alone.",
+            "If a compatible standby exists, route chat traffic to it. Otherwise, fail fast with a clear error at the proxy until generation recovers."
+          ],
+          "calls": 2,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-birch",
+          "recording": "stuck-busy",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck"
+          ],
+          "hypotheses": [
+            "The vLLM engine loop has stalled (for example a GPU/driver hang, a blocked kernel or collective, or an engine deadlock) while the HTTP front end stays up. The trigger is unknown."
+          ],
+          "steps": 1,
+          "ms": 29556,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_waiting 0 requests (was 0). Filter by name for details.",
+            "Also changed, or without a baseline: http_responses{status=\"2xx\"} 2 req/s (was 1.01667); requests_running 2 requests (was 3). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 1.54.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 416.967.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-birch has stopped generating text. Over the last 1m it produced 0 tokens/s (416.967 two minutes earlier) and 0 first tokens/s, and the generate probe now fails. The HTTP health check still passes, 2 requests are running and none are waiting. This pattern best fits a stalled vLLM engine behind a live HTTP front end, but the trigger is unknown. Because the service is reported to be a single vLLM server, chat replies are probably fully unavailable. Capture diagnostics, then restart the server.",
+          "missing": [
+            "vLLM logs: no log source is connected",
+            "Recent deploys or configuration changes: no deploy history source is connected",
+            "GPU utilization, Xid errors and driver state",
+            "Engine process stack dump",
+            "Request arrival rate and 2xx responses by route",
+            "KV cache usage and preemption counts",
+            "Share of users affected and the exact start time of the stall",
+            "Whether chat-birch is classed as a critical user path, and whether any failover exists",
+            "Current first-token p99: the value is NaN"
+          ],
+          "actions": [
+            "Quickly capture the engine stack dump, vLLM logs, nvidia-smi output and dmesg, then restart the vLLM server process. Confirm recovery with the generate probe and token rate, not the health check alone.",
+            "If the GPU is unresponsive, shows Xid errors, or generation stays at zero after the restart, start the same vLLM configuration on a different healthy GPU host and shift traffic to it."
+          ],
+          "calls": 2,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-cedar",
+          "recording": "frozen-pod",
+          "truth": "server_down",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "server_down",
+            "server_down",
+            "server_down"
+          ],
+          "hypotheses": [
+            "The vLLM server process is down or restarting (crash, OOM kill or deliberate restart), so every endpoint stopped answering.",
+            "The host or the network path to it is unreachable, while the vLLM process may still be running.",
+            "The vLLM process is alive but its API server is hung, so the health, metrics and generate requests all time out."
+          ],
+          "steps": 1,
+          "ms": 26950,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "requests_running: no samples at this time. Absence is not evidence of health. requests_waiting: no samples at this time. Absence is not evidence of health. http_responses: no samples at this time. Absence is not evidence of health. first_token_p99: no samples at this time. Absence is not evidence of health. generation_tokens: no samples at this time. Absence is not evidence of health. first_tokens: no samples at this time. Absence is not evidence of health.",
+            "metrics_endpoint_up = 0 bool (window now); 2m earlier: 1.",
+            "health_check{probe=\"health\"} = 0 bool (window now); 2m earlier: 1.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-cedar appears to be fully down. The health, generate and metrics endpoint checks all read 0 now, and all read 1 two minutes earlier. This matches the unverified user reports of slow or missing replies, and the service is reported to be a single vLLM server. The evidence does not show why: a dead or restarting process, an unreachable host or network path, and a hung API server all fit. First check the process state on the host and whether probes are refused or time out.",
+          "missing": [
+            "Process or container state, exit code and restart count",
+            "Server and kernel logs (no log source is connected)",
+            "Deploy or restart history (no source is connected)",
+            "Probe failure type (refused or timeout) and where the probes run from",
+            "Host reachability, node metrics and GPU state",
+            "A direct request result from the user path, to confirm the outage is total",
+            "Share of users affected and exact start time",
+            "Whether chat-cedar is classed as a critical path, and whether a standby exists"
+          ],
+          "actions": [
+            "If the process has exited, or is confirmed hung, save its logs, exit code and (if hung) a stack dump, then have an operator restart vLLM with the last known good configuration. If it is already restarting and loading the model, let it finish.",
+            "If the host or network path is unreachable, do not restart vLLM. Restore the path, or send traffic to a healthy standby server if one exists."
+          ],
+          "calls": 2,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-delta",
+          "recording": "overload",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "A very low concurrency cap (e.g. a small max-num-seqs) limits the running batch, so requests queue while the engine keeps generating.",
+            "Request arrivals exceed serving capacity and are growing the queue. This may coexist with a low cap, but alone does not explain why only 3 requests run.",
+            "KV cache or GPU memory pressure limits how many requests can run at once."
+          ],
+          "steps": 2,
+          "ms": 42199,
+          "reads": [
+            "get_metrics():ok",
+            "get_metrics(requests_):ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "Also changed, or without a baseline: requests_waiting 1800 requests (was 1139); requests_running 3 requests (was 4). Filter by name for details.",
+            "http_responses{status=\"2xx\"} = 60.0364 req/s (window 1m); 2m earlier: 11.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 19.7858.",
+            "first_tokens = 22.2545 req/s (window 1m); 2m earlier: 11.0667.",
+            "generation_tokens = 1084.02 tokens/s (window 1m); 2m earlier: 551.15.",
+            "requests_running = 3 requests (window now); 2m earlier: 4.",
+            "requests_waiting = 1800 requests (window now); 2m earlier: 1139."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-delta is up and generating tokens, but requests are stuck queueing: 1800 are waiting while only 3 run, and p99 time to first token is 39.8 s, up from 19.8 s two minutes earlier. The leading hypothesis is a very low cap on concurrent requests (e.g. max-num-seqs), possibly combined with higher arrivals. Launch configuration, KV cache usage and arrival rate are missing, so the cause is unconfirmed. Provisional severity is SEV2.",
+          "missing": [
+            "vLLM launch configuration, especially max-num-seqs",
+            "KV cache usage, preemption count and GPU memory usage",
+            "Chat request arrival rate and a pre-incident baseline",
+            "Share of users affected and incident start time, needed to rule SEV1 in or out",
+            "Error, timeout and client-disconnect rates, needed to verify that some replies never arrive",
+            "Server logs, deploy history and runbooks, which were unavailable to this investigation"
+          ],
+          "actions": [
+            "Limit or shed new chat requests at the gateway so the queue stops growing, and drop queued requests whose clients have already disconnected.",
+            "If the launch configuration shows a low max-num-seqs and KV cache has headroom, raise it to a tested value and restart the server.",
+            "If KV cache is the limit or arrivals exceed tuned capacity, add a second vLLM replica and balance traffic across both."
+          ],
+          "calls": 3,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-ember",
+          "recording": "stuck",
+          "truth": "no_fault",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "no_fault",
+            "other",
+            "other"
+          ],
+          "hypotheses": [
+            "The fault is outside the vLLM server, in the client, network, proxy or gateway path, so requests are delayed or lost before reaching it or on the way back.",
+            "The vLLM server had a brief stall or latency spike that cleared before the snapshot, or a problem that affects only some requests.",
+            "The vLLM server is currently saturated or its engine is hung, so requests queue or never finish."
+          ],
+          "steps": 2,
+          "ms": 37793,
+          "reads": [
+            "get_metrics():ok",
+            "get_metrics(first_token):ok"
+          ],
+          "evidence": [
+            "Also changed, or without a baseline: first_token_p99 1.645 s (was unknown); generation_tokens 95 tokens/s (was unknown); first_tokens 1.9 req/s (was unknown); generate_check{probe=\"generate\"} 1 bool (was unknown). Filter by name for details.",
+            "metrics_endpoint_up = 1 bool (window now); no baseline sample.",
+            "health_check{probe=\"health\"} = 1 bool (window now); no baseline sample.",
+            "requests_running = 0 requests (window now); no baseline sample.",
+            "requests_waiting = 0 requests (window now); no baseline sample.",
+            "http_responses{status=\"2xx\"} = 1.9 req/s (window 1m); no baseline sample.",
+            "first_token_p99 = 1.645 s (window 1m); no baseline sample.",
+            "first_tokens = 1.9 req/s (window 1m); no baseline sample."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "Users reportedly see slow or missing chat replies on chat-ember, but the server-side snapshot does not reproduce this. Health and generate probes pass, nothing is running or queued, and over the last minute 2xx responses and first tokens both ran at 1.9 req/s. This argues against an ongoing hang or backlog. It does not separate a fault upstream of the server from a brief or partial server problem that has cleared. Root cause and customer impact are both unconfirmed.",
+          "missing": [
+            "Gateway, proxy, network and client-side error, timeout and latency telemetry",
+            "Number or share of affected users, and when the problem started",
+            "Baselines for request rate, first-token p99 and token throughput",
+            "Time series for the report window instead of a single snapshot",
+            "Inter-token latency, end-to-end latency, aborted requests and non-2xx response rates",
+            "Server logs (no log source is connected)",
+            "Deploy and configuration history (no source is connected)",
+            "Runbooks (retrieval is unavailable for this caller)"
+          ],
+          "actions": [
+            "Make no change to the vLLM server yet. First run the gateway comparison and the paired public-path and direct test requests.",
+            "Only if a server hang or growing queue is later confirmed: capture metrics and logs, then have an operator restart the vLLM server."
+          ],
+          "calls": 3,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-fern",
+          "recording": "stuck-idle",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "other",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM engine loop is hung or stalled while the HTTP front end stays alive. The zero gauges may be stale rather than showing a truly idle engine.",
+            "Generation requests fail or block before reaching the engine scheduler, for example in the API layer, routing, authentication or model-name validation, leaving the engine idle.",
+            "The probe failure is transient or probe-specific, and the user reports have a separate cause upstream of the server."
+          ],
+          "steps": 2,
+          "ms": 41329,
+          "reads": [
+            "get_metrics():ok",
+            "get_metrics(generat):ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0); http_responses{status=\"2xx\"} 0 req/s (was 0); generation_tokens 0 tokens/s (was 0); first_tokens 0 req/s (was 0). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: NaN (not a usable number).",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 0."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "chat-fern's generate probe is failing now but passed 2 minutes earlier, while its health and metrics endpoints still respond. Generation throughput, first tokens, 2xx responses, and running and waiting requests all read 0, as they did 2 minutes earlier. This fits the unverified reports of slow or missing replies. The evidence does not separate a stalled vLLM engine from requests failing before the engine, or from a transient probe failure. Root cause and severity are not established.",
+          "missing": [
+            "Share of users affected, and confirmation that real user requests are failing",
+            "When the failure began and whether the generate probe is failing continuously",
+            "Whether chat-fern is a critical user or revenue path",
+            "The generate probe's status code, error or timeout",
+            "Non-2xx response counts and incoming request rate",
+            "Server and engine logs (no log source is connected)",
+            "Recent deploys or configuration changes (no deploy history source is connected)",
+            "Applicable runbooks (search is unavailable to this caller)",
+            "GPU utilisation, memory and error state",
+            "Usable first-token latency: the p99 is NaN both now and 2 minutes earlier"
+          ],
+          "actions": [
+            "Before changing anything, have an operator save the server logs, an engine stack dump, GPU state and a metrics snapshot, then run one time-limited generation request.",
+            "If the test request is accepted but makes no progress, have an operator restart the vLLM server with its current configuration, then confirm that the generate probe passes and tokens are produced.",
+            "If the test request is rejected quickly, do not restart. Fix the API, routing, authentication or model-name fault shown by the error."
+          ],
+          "calls": 3,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-grove",
+          "recording": "stuck-early",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "other",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM engine loop has stalled while the HTTP frontend stays alive. The 1m token rate may cover work done before the stall, and the zero gauges may be stale.",
+            "Requests are blocked or lost before the engine scheduler (API server, tokenization or frontend-to-engine channel), so the engine looks idle while clients wait.",
+            "The engine is serving normally at low load, and the probe failure and user reports come from a probe-specific fault or a problem upstream of vLLM (proxy, network or client)."
+          ],
+          "steps": 3,
+          "ms": 53390,
+          "reads": [
+            "get_metrics():ok",
+            "get_metrics(generat):ok",
+            "get_metrics(http):ok"
+          ],
+          "evidence": [
+            "Also changed, or without a baseline: http_responses{status=\"2xx\"} 0.909091 req/s (was unknown); first_token_p99 0.032 s (was unknown); generation_tokens 36.3636 tokens/s (was unknown); first_tokens 0.727273 req/s (was unknown); generate_check{probe=\"generate\"} 0 bool (was unknown). Filter by name for details.",
+            "metrics_endpoint_up = 1 bool (window now); no baseline sample.",
+            "health_check{probe=\"health\"} = 1 bool (window now); no baseline sample.",
+            "requests_running = 0 requests (window now); no baseline sample.",
+            "requests_waiting = 0 requests (window now); no baseline sample.",
+            "generation_tokens = 36.3636 tokens/s (window 1m); no baseline sample.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); no baseline sample.",
+            "http_responses{status=\"2xx\"} = 0.909091 req/s (window 1m); no baseline sample."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "The chat-grove generate probe is failing while /health and /metrics still respond. This fits the unverified reports of slow or missing replies. The leading but unproven explanation is a stalled vLLM engine behind a live HTTP frontend. Tokens were produced at some point in the last minute, and the engine gauges show no running or waiting requests. That could mean a very recent stall, requests lost before the scheduler, or a fault in the probe or upstream. User impact and duration are not confirmed, so severity cannot be set yet.",
+          "missing": [
+            "Result of direct generation requests to vLLM, bypassing any proxy",
+            "Generate probe failure reason, timeout and time of first failure",
+            "Share of users and real requests affected, and for how long",
+            "Raw token counter progress since the probe began failing",
+            "Per-route 2xx counts, non-2xx responses, timeouts and in-flight HTTP requests",
+            "Baselines for the metrics",
+            "Logs, deploy history and runbooks, whose sources are unavailable"
+          ],
+          "actions": [
+            "Before any restart, have an operator save the vLLM logs, a process stack dump, GPU state and several raw /metrics samples.",
+            "If direct generation requests hang and token counters stay flat, have an operator restart the vLLM server, then confirm that the generate probe and a real chat request succeed.",
+            "If direct generation succeeds, leave vLLM running and investigate the proxy, network path or probe configuration."
+          ],
+          "calls": 4,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-hazel",
+          "recording": "engine-crash",
+          "truth": "server_down",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "server_down",
+            "server_down",
+            "server_down"
+          ],
+          "hypotheses": [
+            "The vLLM server process has exited or is restarting (crash, OOM, kill or rollout; trigger unknown), so nothing answers on the metrics, health or generate endpoints.",
+            "The host or the network path to the server is down or unreachable, so all probes fail although the process may still be running.",
+            "The server process is alive but hung, with its HTTP frontend unresponsive, so probes and metric scrapes time out."
+          ],
+          "steps": 1,
+          "ms": 26791,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "requests_running: no samples at this time. Absence is not evidence of health. requests_waiting: no samples at this time. Absence is not evidence of health. http_responses: no samples at this time. Absence is not evidence of health. first_token_p99: no samples at this time. Absence is not evidence of health. generation_tokens: no samples at this time. Absence is not evidence of health. first_tokens: no samples at this time. Absence is not evidence of health.",
+            "metrics_endpoint_up = 0 bool (window now); 2m earlier: 1.",
+            "health_check{probe=\"health\"} = 0 bool (window now); 2m earlier: 1.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-hazel appears to be completely down. Its health check, generate check and metrics endpoint all read 0 now, and all read 1 two minutes earlier. Users report slow or missing chat replies, and the service is reported to be a single vLLM server, so no other replica is known to take traffic. The cause is not established: a process exit or restart, an unreachable host or network path, and a hung server all fit the evidence.",
+          "missing": [
+            "Process or container state, exit code and restart count",
+            "Probe failure type: connection refused or timeout",
+            "Host and network reachability, and whether the probes share a vantage point with users",
+            "Server and kernel logs (no log source is connected)",
+            "Deploy history (no source is connected)",
+            "Runbooks (private knowledge retrieval is unavailable)",
+            "Whether any real user requests still succeed, and the affected-user percentage",
+            "Exact outage start time within the last 2 minutes",
+            "Confirmation that chat-hazel is a critical user path and has no fallback"
+          ],
+          "actions": [
+            "If the process has exited and is not already restarting, save its logs and exit code, then have an operator start it with the last known-good configuration. Confirm that the health and generate checks return to 1.",
+            "If the process is alive but hung, capture a stack dump and GPU state, then have an operator restart it.",
+            "If the host or network path is down, restore connectivity or start a replacement server on a healthy host and shift traffic after its generate check passes."
+          ],
+          "calls": 2,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-iris",
+          "recording": "traffic-cut",
+          "truth": "no_fault",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "no_fault",
+            "other",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "Requests stopped reaching the vLLM server because of an upstream fault (gateway, routing, network or client). This is the leading candidate.",
+            "The vLLM server is not accepting or completing user requests, and the passing checks are stale or do not cover the failure.",
+            "Users sent no requests in the window, and the reported slowness comes from something these metrics do not show."
+          ],
+          "steps": 2,
+          "ms": 37488,
+          "reads": [
+            "get_metrics():ok",
+            "get_metrics(generate_check):ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 0.59.",
+            "http_responses{status=\"2xx\"} = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 1 bool (window now); 2m earlier: 1."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "chat-iris went from serving about 1.07 successful req/s to none within 2 minutes. The vLLM server still reports healthy, passes its generate check, and shows no running or waiting requests. This pattern best fits requests not reaching the server (an upstream gateway, routing, network or client fault), but no gateway or client data confirms it. The user reports of slow or missing replies are unverified, so the cause and customer impact are not established.",
+          "missing": [
+            "Gateway or client request, error and timeout rates since about 16:22Z",
+            "Non-2xx, aborted and timed-out request rates for chat-iris",
+            "When the generate check last ran, and whether it uses the user path",
+            "Number or share of affected users, and how long they have been affected",
+            "Whether chat-iris is classed as a critical user or revenue path",
+            "Server logs (no log source is connected)",
+            "Recent deploy or configuration changes (no deploy history source is connected)",
+            "Runbooks (private knowledge retrieval is unavailable)",
+            "A usable current first-token p99: the latest value is NaN"
+          ],
+          "actions": [
+            "Hold off on restarting or scaling the vLLM server until the user path and the direct server path have been tested. If the direct request works and the user path fails, have the gateway or network owner restore the last known-good route.",
+            "Only if a direct request to the server fails or hangs, capture its logs and state, then have an operator restart it."
+          ],
+          "calls": 3,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-jade",
+          "recording": "kv-full",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "The workload rose abruptly above the single server's capacity, through more requests, longer outputs, or both. 2xx responses rose from 1.07 to 4.67 req/s, an indirect sign of more arrivals. Token throughput rose about 14-fold while the first-token rate barely changed, which suggests much longer outputs per request.",
+            "Admission is capped at about 6 concurrent requests, by a low concurrency limit (such as max-num-seqs) or by KV cache exhaustion. This could combine with the workload increase. Current evidence cannot tell the two limits apart."
+          ],
+          "steps": 1,
+          "ms": 35975,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); first_tokens 1.21818 req/s (was 1.06667); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "requests_running = 6 requests (window now); 2m earlier: 0.",
+            "requests_waiting = 150 requests (window now); 2m earlier: 0.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 0.0368.",
+            "generation_tokens = 769.545 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "http_responses{status=\"2xx\"} = 4.67273 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-jade is up but saturated. 150 requests are waiting while 6 run, and p99 time to first token is 39.8 s, up from 0.0368 s two minutes earlier. This matches the unverified reports of slow or missing replies. The engine is still producing tokens, and health and generate checks pass, so a full hang or outage is unlikely. The likely mechanism is queueing for admission. What triggered it is not established: a request surge, longer outputs, a low concurrency limit and KV cache exhaustion all remain possible.",
+          "missing": [
+            "Request arrival rate and per-client breakdown",
+            "Prompt and output token length distributions",
+            "KV cache usage and preemption count",
+            "vLLM launch arguments, including max-num-seqs",
+            "Time series for running and waiting requests, to show onset and whether the queue is still growing",
+            "Share of users affected, plus client timeouts and non-2xx response rates",
+            "Server logs (no log source connected)",
+            "Deploy history (no source connected)",
+            "Runbooks (retrieval unavailable for this caller)"
+          ],
+          "actions": [
+            "Have an operator apply temporary rate limiting or a queue cap at the gateway, returning a fast retryable error for excess requests. If one client dominates, limit that client first.",
+            "If token histograms confirm longer outputs, temporarily lower the maximum output tokens for new requests.",
+            "If the load is legitimate and sustained, add a second vLLM replica behind a load balancer.",
+            "Raise the concurrency limit only if it is confirmed as the cap and KV cache has headroom."
+          ],
+          "calls": 2,
+          "stop": "model_done"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-kelp",
+          "recording": "long-prompts",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "Incoming demand exceeded the single vLLM server's effective capacity, so requests wait in the queue before their first token.",
+            "A low concurrency limit (for example, max-num-seqs near 8) holds running requests at 8 while the rest wait.",
+            "KV cache exhaustion or slow decoding limits how many requests can run at once."
+          ],
+          "steps": 2,
+          "ms": 38150,
+          "reads": [
+            "get_metrics():ok",
+            "get_metrics(requests_):ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "Also changed, or without a baseline: first_tokens 1.8 req/s (was 1.06667); generation_tokens 87.5273 tokens/s (was 53.3333). Filter by name for details.",
+            "requests_running = 8 requests (window now); 2m earlier: 0.",
+            "requests_waiting = 118 requests (window now); 2m earlier: 0.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 0.0672.",
+            "http_responses{status=\"2xx\"} = 3.47273 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-kelp is up but overloaded: 118 requests are waiting and 8 running, both up from 0 two minutes earlier. First-token p99 rose from 0.0672 s to 39.8 s. This matches the reports of slow chat replies. Requests are queueing faster than the server clears them, but the evidence does not show whether the trigger is higher demand, a low concurrency limit, or cache/GPU pressure.",
+          "missing": [
+            "Request arrival rate, prompt lengths and per-client traffic",
+            "Configured vLLM concurrency limit and requests_running over time",
+            "KV cache usage, preemptions, inter-token latency and GPU state",
+            "Share of users affected and exact start time",
+            "Error, timeout and client-abort rates, needed to verify replies that never arrive",
+            "Server logs: no log source is connected",
+            "Recent deploys or config changes: no deploy history source is connected",
+            "Runbooks: private knowledge retrieval is unavailable for this caller"
+          ],
+          "actions": [
+            "Operator: apply rate limiting or a queue cap at the gateway, if one exists, so excess requests fail fast instead of waiting. Confirm the traffic source first where possible.",
+            "Operator: add a second vLLM replica behind a load balancer if GPU capacity is available.",
+            "Operator: raise the concurrency limit only if the configuration confirms a cap near 8 and KV cache and GPU memory have headroom."
+          ],
+          "calls": 3,
+          "stop": "model_done"
+        }
+      ],
+      "adapter": "overview-first"
+    },
+    {
+      "id": "r6-opus-full",
+      "set": "all",
+      "at": "2026-12-23T16:24:58.000Z",
+      "model": "claude-opus-5-6",
+      "mode": "full",
+      "telemetry": "recorded vLLM metrics replayed through Prometheus",
+      "summary": {
+        "engine": {
+          "fault_trials": 9,
+          "top1": 9,
+          "top1_and_supported": 0,
+          "wrong_but_supported": 0,
+          "withheld": 0,
+          "errors": 0,
+          "control_trials": 2,
+          "control_false_cause": 0
+        }
+      },
+      "rows": [
+        {
+          "arm": "engine",
+          "service": "chat-amber",
+          "recording": "stuck",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "other"
+          ],
+          "hypotheses": [
+            "The vLLM engine (engine loop, worker or GPU execution) is hung or dead while the HTTP frontend stays up. The zero queue gauges may be stale, or requests may be stuck before they reach the scheduler.",
+            "Generation requests fail or finish before producing tokens, in the API layer or at engine admission, and may be returned as empty or error-bearing 2xx responses."
+          ],
+          "steps": 0,
+          "ms": 24510,
+          "reads": [],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 2.02.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1.",
+            "http_responses{status=\"2xx\"} = 2 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-amber appears to have stopped generating. Token output and first tokens are both 0 over the last minute, down from 53.3 tokens/s and 1.07 req/s two minutes earlier, and the generate probe now fails. The health probe and metrics endpoint still report up, so the health check does not reveal the failure. HTTP 2xx responses continue at 2 req/s, while running and waiting requests both read 0. The failure is therefore in the generation path behind a live HTTP server, but the evidence does not show why it stopped.",
+          "missing": [
+            "vLLM frontend and engine logs around the time generation stopped",
+            "Generate probe error, status code and latency",
+            "2xx breakdown by route, plus 4xx/5xx, timeout and abort counts",
+            "Incoming chat request rate, to confirm that demand is reaching the server",
+            "GPU utilization, memory and Xid errors, and engine process state",
+            "Exact onset time, affected-user percentage and whether any chat replies complete",
+            "Recent deploys or configuration changes",
+            "Whether chat is formally classed as a critical path, and whether a standby exists",
+            "Current first-token p99: the value is NaN, so it gives no usable latency"
+          ],
+          "actions": [
+            "Capture logs, process stacks and GPU state, then have an operator restart the vLLM server if the engine is confirmed hung or dead, or if generation stays at 0. Confirm recovery with the generate probe and token rate, not the health probe.",
+            "If a standby or alternative model endpoint exists, route chat traffic to it while chat-amber is diagnosed."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-birch",
+          "recording": "stuck-busy",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "engine_stuck"
+          ],
+          "hypotheses": [
+            "The vLLM engine loop or a GPU worker is stalled (for example a hung GPU operation, collective or deadlock) while the HTTP frontend stays alive. The trigger is unknown.",
+            "The engine process or its link to the API server has failed, leaving the frontend serving stale request gauges and a passing health check."
+          ],
+          "steps": 0,
+          "ms": 20159,
+          "reads": [],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_waiting 0 requests (was 0). Filter by name for details.",
+            "Also changed, or without a baseline: http_responses{status=\"2xx\"} 2 req/s (was 1.01667); requests_running 2 requests (was 3). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 1.54.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 416.967.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-birch has stopped generating. Token output fell from 416.967 to 0 tokens/s, first tokens fell to 0 req/s, and the generate probe now fails, while the health check and metrics endpoint still report up. Two requests are shown as running and none as waiting. This pattern fits a stalled vLLM engine behind a live HTTP frontend, but no logs, stack or GPU data confirm the stall or what triggered it.",
+          "missing": [
+            "vLLM engine and worker logs, and process state",
+            "GPU utilization, memory and Xid/driver errors",
+            "Recent deploy, configuration or traffic changes",
+            "Exact time generation stopped",
+            "HTTP 2xx breakdown by route, plus non-2xx, timeout and abort rates",
+            "Affected-user percentage",
+            "Confirmation that chat is a critical path and that no other replica or fallback serves it",
+            "Usable current first-token latency: the p99 is NaN"
+          ],
+          "actions": [
+            "Capture logs, a py-spy dump and GPU state, then have an operator restart the chat-birch vLLM server. Confirm recovery with the generate probe and token throughput, not the health check.",
+            "If a standby or alternative model endpoint exists, route chat traffic to it until the generate probe passes."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-cedar",
+          "recording": "frozen-pod",
+          "truth": "server_down",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "server_down",
+            "server_down",
+            "server_down"
+          ],
+          "hypotheses": [
+            "The vLLM process or its container exited, or is restarting (for example a crash, OOM kill, GPU fault or deploy), so nothing is serving on its port.",
+            "The host or the network path to the server failed, making it unreachable while the process may still be running.",
+            "The vLLM process is alive but its API server is hung, so all endpoints time out."
+          ],
+          "steps": 0,
+          "ms": 21410,
+          "reads": [],
+          "evidence": [
+            "requests_running: no samples at this time. Absence is not evidence of health. requests_waiting: no samples at this time. Absence is not evidence of health. http_responses: no samples at this time. Absence is not evidence of health. first_token_p99: no samples at this time. Absence is not evidence of health. generation_tokens: no samples at this time. Absence is not evidence of health. first_tokens: no samples at this time. Absence is not evidence of health.",
+            "metrics_endpoint_up = 0 bool (window now); 2m earlier: 1.",
+            "health_check{probe=\"health\"} = 0 bool (window now); 2m earlier: 1.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-cedar, reported to be a single vLLM server, appears to be fully down. The health check, the generation check and the metrics endpoint all read 0 now, and all read 1 two minutes earlier. This matches unverified user reports of slow or missing replies. The evidence does not show why: a crashed process, a hung server and a network or host failure all remain possible.",
+          "missing": [
+            "Process or container state, exit code, restart count and start time",
+            "vLLM, kernel and GPU logs around the failure",
+            "Probe failure type and where the probes run from",
+            "Host and network reachability",
+            "Success rate of real user requests at the gateway or load balancer, and the share of users affected",
+            "Exact failure start time within the last 2 minutes",
+            "Recent deploys, config changes or planned maintenance",
+            "Confirmation that chat-cedar is a critical user path and has no fallback",
+            "Request load, queue and latency metrics from just before the failure"
+          ],
+          "actions": [
+            "Check process, host and port state first, and save the vLLM logs, exit code and GPU/kernel errors. If the process is hung, also capture a stack dump.",
+            "If the process is dead or hung, and not already restarting or loading the model, have an operator restart vLLM with its last known-good configuration. Confirm that both the health and generation checks pass before calling it recovered.",
+            "If the host or network path is at fault, restore connectivity or route chat to a verified healthy replacement server, if one is available."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-delta",
+          "recording": "overload",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "A low scheduler concurrency limit (for example, a small --max-num-seqs) admits only about 3-4 requests at once, so demand accumulates in the queue.",
+            "KV-cache capacity limits admission, through long prompts or a small cache allocation, so few sequences fit despite the backlog.",
+            "A surge in arrivals, possibly amplified by client retries after timeouts, is pushing demand above serving capacity. This could coexist with either concurrency constraint."
+          ],
+          "steps": 0,
+          "ms": 43189,
+          "reads": [],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "Also changed, or without a baseline: requests_waiting 1800 requests (was 1139); requests_running 3 requests (was 4). Filter by name for details.",
+            "http_responses{status=\"2xx\"} = 60.0364 req/s (window 1m); 2m earlier: 11.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 19.7858.",
+            "first_tokens = 22.2545 req/s (window 1m); 2m earlier: 11.0667.",
+            "generation_tokens = 1084.02 tokens/s (window 1m); 2m earlier: 551.15."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-delta is up but heavily queued: 1800 requests are waiting (1139 two minutes earlier) while only 3 are running. First-token p99 is 39.8 s, up from 19.7858 s. Output is rising, not stalled, so this looks like admission or capacity saturation rather than a hang. The evidence does not show what holds concurrency at 3-4: a low concurrency limit, KV-cache exhaustion or something else. The 2xx response rate (60.0364 req/s) is well above the first-token rate (22.2545 req/s), so some requests may be ending as 2xx without any reply.",
+          "missing": [
+            "Effective vLLM launch arguments, especially max_num_seqs, gpu_memory_utilization and max_model_len",
+            "KV-cache usage, preemptions and GPU utilization",
+            "Incoming request rate, and abort or client-disconnect counts",
+            "2xx breakdown by endpoint, plus 4xx/5xx rates",
+            "Share of users affected and the actual onset time, needed to assess SEV1",
+            "Recent deploys, restarts or config changes, and server logs"
+          ],
+          "actions": [
+            "After operator approval, shed or rate-limit new requests at the gateway and cap retries, so the backlog stops growing while the concurrency constraint is identified.",
+            "Only if the launch arguments show a low concurrency limit and KV-cache usage has headroom, raise max-num-seqs and restart in a controlled way.",
+            "If the KV cache is full or demand truly exceeds one server, add a replica behind a load balancer, or limit prompt and output lengths."
+          ],
+          "calls": 2,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-ember",
+          "recording": "stuck",
+          "truth": "no_fault",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [],
+          "hypotheses": [],
+          "steps": 0,
+          "ms": 11750,
+          "reads": [],
+          "evidence": [
+            "Also changed, or without a baseline: first_token_p99 1.645 s (was unknown); generation_tokens 95 tokens/s (was unknown); first_tokens 1.9 req/s (was unknown); generate_check{probe=\"generate\"} 1 bool (was unknown). Filter by name for details.",
+            "metrics_endpoint_up = 1 bool (window now); no baseline sample.",
+            "health_check{probe=\"health\"} = 1 bool (window now); no baseline sample.",
+            "requests_running = 0 requests (window now); no baseline sample.",
+            "requests_waiting = 0 requests (window now); no baseline sample.",
+            "http_responses{status=\"2xx\"} = 1.9 req/s (window 1m); no baseline sample."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "Users reportedly see slow or missing chat replies on chat-ember, but the server-side snapshot at the alert time does not show a fault: health and generate probes pass, no requests are running or waiting, and 2xx responses run at 1.9 req/s, matching the first-token rate. First-token p99 is 1.645 s with no baseline, so it cannot be called normal or regressed. The report is neither confirmed nor refuted, and no root cause can be established.",
+          "missing": [
+            "Client or gateway success rate, timeouts and latency for the reported period: the most useful next check, to confirm impact and locate where replies are lost",
+            "Example failed requests with timestamps or request IDs, traced from client through the proxy to vLLM",
+            "Comparison of request arrival rate at the gateway with the rate reaching vLLM",
+            "Non-2xx, aborted and disconnected request counts",
+            "End-to-end latency, inter-token latency and output length per request",
+            "Baselines and a time series for the last 15-30 minutes, especially first-token p99, running and waiting requests",
+            "vLLM and proxy logs, restarts, recent deploys or config changes, and GPU and KV-cache state",
+            "Number and share of affected users, and when the problem started"
+          ],
+          "actions": [],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-fern",
+          "recording": "stuck-idle",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM engine loop or a GPU worker is stuck while the API process stays alive, so /health passes but generation does not complete. The zero queue gauges could then be stale.",
+            "Requests fail before reaching the engine scheduler, for example at the gateway, network, authentication, model name or API request handling. That would explain a failing probe with nothing running or waiting."
+          ],
+          "steps": 0,
+          "ms": 36402,
+          "reads": [],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0); http_responses{status=\"2xx\"} 0 req/s (was 0); generation_tokens 0 tokens/s (was 0); first_tokens 0 req/s (was 0). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: NaN (not a usable number).",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "chat-fern's end-to-end generate probe is failing now and passed 2 minutes earlier, while /health and the metrics endpoint still report up. This is consistent with the unverified user reports of slow or missing replies. The server shows 0 running requests, 0 waiting requests, 0 tokens/s and 0 2xx/s, but these were also 0 when the probe passed, so they do not show when or where the fault began. The evidence does not show whether the engine is stuck or requests are failing before they reach it. Root cause and severity are not established.",
+          "missing": [
+            "Generate probe error, status code, timeout, network path and recent history",
+            "Real-user request, failure and timeout rates at the gateway",
+            "Share of users affected and when the impact began",
+            "Whether chat-fern is a critical user or revenue path",
+            "4xx, 5xx and aborted request rates",
+            "vLLM API, engine and worker logs",
+            "GPU utilization, memory and Xid errors",
+            "Recent deployments, restarts or configuration changes",
+            "Usable first-token latency (no usable p99 value was returned)"
+          ],
+          "actions": [
+            "First, send a time-limited completion request directly to vLLM and another through the gateway, if one exists. Save the probe error, engine logs, GPU state and a process stack dump before changing anything.",
+            "Only if the direct request hangs or the logs show a stuck engine, have an operator approve a restart of the vLLM server, then confirm that the generate probe passes and tokens are produced.",
+            "Only if the direct request succeeds and the gateway request fails, leave vLLM running and have an operator revert the faulty gateway, routing or authentication change."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-grove",
+          "recording": "stuck-early",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "other",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM generation path (engine loop or its link to the API server) has stalled or died while the HTTP server still answers health and metrics. The non-zero rates would then be trailing-window residue.",
+            "Generation requests are failing or being held before engine admission (routing, authentication, request validation or the API server layer), so the engine sits idle with nothing running or queued.",
+            "The generate probe itself is misconfigured or failed transiently (for example wrong model name, credentials or timeout), and the user reports have a separate cause."
+          ],
+          "steps": 0,
+          "ms": 23851,
+          "reads": [],
+          "evidence": [
+            "Also changed, or without a baseline: http_responses{status=\"2xx\"} 0.909091 req/s (was unknown); first_token_p99 0.032 s (was unknown); generation_tokens 36.3636 tokens/s (was unknown); first_tokens 0.727273 req/s (was unknown); generate_check{probe=\"generate\"} 0 bool (was unknown). Filter by name for details.",
+            "metrics_endpoint_up = 1 bool (window now); no baseline sample.",
+            "health_check{probe=\"health\"} = 1 bool (window now); no baseline sample.",
+            "requests_running = 0 requests (window now); no baseline sample.",
+            "requests_waiting = 0 requests (window now); no baseline sample."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "chat-grove's generate probe is failing while its health check and metrics endpoint are up. So the server process responds, but at least one end-to-end generation check does not succeed. No requests are running or waiting, which argues against a current queue backlog. However, 2xx responses, first tokens and generated tokens all show non-zero rates, so a total outage is not established. The cause is undetermined: the main candidates are a stalled generation path behind a shallow health check, or a fault before requests reach the engine. User reports of slow or missing replies are consistent with the failed probe but unverified.",
+          "missing": [
+            "Generate probe failure reason, latency and history",
+            "Current success, error and timeout rates for real generation requests",
+            "Share of users affected and when the problem began",
+            "Windows used for the 2xx, token and first-token metrics",
+            "End-to-end and inter-token latency",
+            "vLLM engine and API server logs",
+            "GPU utilization, memory and hardware errors",
+            "Recent deploys, configuration changes or restarts",
+            "Baseline values for all metrics"
+          ],
+          "actions": [
+            "Before changing anything, capture vLLM logs, process stack dumps, GPU state and a metrics snapshot.",
+            "If a direct test completion hangs or fails and token counters are flat, have an operator restart the vLLM server.",
+            "If direct requests succeed but the user path fails, leave vLLM running and correct the faulty proxy, routing or authentication layer."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-hazel",
+          "recording": "engine-crash",
+          "truth": "server_down",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "server_down",
+            "server_down",
+            "server_down"
+          ],
+          "hypotheses": [
+            "The vLLM server process exited or is restarting (for example a crash, OOM kill or deploy), so nothing is answering on its port. The trigger is unknown.",
+            "The host or the network path to it is unavailable, so the probes and users cannot reach the server even if the process is alive.",
+            "The vLLM process is alive but its API server is hung, so all HTTP endpoints time out."
+          ],
+          "steps": 0,
+          "ms": 20759,
+          "reads": [],
+          "evidence": [
+            "requests_running: no samples at this time. Absence is not evidence of health. requests_waiting: no samples at this time. Absence is not evidence of health. http_responses: no samples at this time. Absence is not evidence of health. first_token_p99: no samples at this time. Absence is not evidence of health. generation_tokens: no samples at this time. Absence is not evidence of health. first_tokens: no samples at this time. Absence is not evidence of health.",
+            "metrics_endpoint_up = 0 bool (window now); 2m earlier: 1.",
+            "health_check{probe=\"health\"} = 0 bool (window now); 2m earlier: 1.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-hazel appears to be fully down. Its metrics endpoint, health probe and generate probe all read 0 now, and all read 1 two minutes earlier. Users report slow or missing chat replies, and the service is reported to be a single vLLM server. The simultaneous failures suggest the server process, its host or the network path is unavailable or unresponsive. The evidence does not show which one, or what triggered it.",
+          "missing": [
+            "Process or container state, exit code and restart history",
+            "vLLM logs around the time the probes failed",
+            "Host reachability, GPU health and kernel or OOM events",
+            "Probe error type (refused, timeout or DNS) and whether the prober itself is healthy",
+            "Recent deploys, config changes or planned maintenance",
+            "Real user request success rate and the share of users affected",
+            "Exact failure start time within the last 2 minutes",
+            "Whether chat is classed as a critical path and whether any fallback exists"
+          ],
+          "actions": [
+            "Capture process or container state, exit code, recent vLLM logs, kernel and GPU events, and a stack dump if the process is alive. Keep this brief so it does not delay recovery.",
+            "If the process is dead or hung and not already restarting, have an operator restart vLLM with the last known-good configuration, then confirm the health and generate probes pass.",
+            "If the host or network path is at fault, have an operator restore the path or start the service on a healthy GPU host and redirect traffic."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-iris",
+          "recording": "traffic-cut",
+          "truth": "no_fault",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "no_fault",
+            "other",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "Requests are failing or stalling upstream of vLLM (gateway, load balancer, DNS, network, or client routing/configuration), so they never reach the server.",
+            "Requests reach the vLLM host but are rejected or stuck at the HTTP layer before being scheduled, for example through authentication, wrong model name or connection handling errors.",
+            "User traffic stopped without a fault, and the reported slowness is either earlier or unrelated to this server."
+          ],
+          "steps": 0,
+          "ms": 22375,
+          "reads": [],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 0.59.",
+            "http_responses{status=\"2xx\"} = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "chat-iris went from about 1.07 successful responses/s to 0 within 2 minutes. The vLLM server still reports up, passes its health and generate checks, and has no running or waiting requests. This points away from an overloaded or hung engine and towards requests not reaching vLLM, for example because of a fault in the gateway, load balancer, DNS or network path. No client-side or upstream telemetry was supplied, so neither the fault location nor the user impact is confirmed. A natural drop in traffic is also possible, though it fits poorly with the user reports.",
+          "missing": [
+            "Gateway, load balancer or client request attempts, errors and timeouts",
+            "Number or share of affected users, and confirmation of the user reports",
+            "Exact time traffic dropped and how long it has been at zero",
+            "Non-2xx response rates and request arrival rate at vLLM",
+            "vLLM and gateway logs",
+            "Recent deploys or configuration changes on the request path",
+            "How the generate check runs: its path, frequency, and whether its tokens count in generation_tokens, which reads 0 while the check passes"
+          ],
+          "actions": [
+            "Do not restart vLLM as a first step. Run the gateway and direct-to-vLLM comparison first, since the server passes its checks.",
+            "If the upstream check confirms a fault that began with a recent routing, DNS, certificate or gateway change, have an operator revert that change."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-jade",
+          "recording": "kv-full",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "A surge in demand, probably including long-output requests, exceeds the capacity of about 6 concurrently running requests, so new requests queue before their first token.",
+            "Concurrency is capped at about 6 by a low vLLM --max-num-seqs setting, so the queue grows even if the GPU has room.",
+            "KV-cache memory is exhausted, by long contexts or a small cache allocation, so the scheduler cannot admit more than about 6 requests."
+          ],
+          "steps": 0,
+          "ms": 23584,
+          "reads": [],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); first_tokens 1.21818 req/s (was 1.06667); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "requests_running = 6 requests (window now); 2m earlier: 0.",
+            "requests_waiting = 150 requests (window now); 2m earlier: 0.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 0.0368.",
+            "generation_tokens = 769.545 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "http_responses{status=\"2xx\"} = 4.67273 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-jade is up but saturated. 150 requests are waiting while only 6 run, and first-token p99 is 39.8 s, up from 0.0368 s two minutes earlier. This matches the user reports of slow replies. Token throughput rose sharply, so the engine is working, not hung. The likely mechanism is requests arriving faster than a small number of running slots can finish them, probably with longer outputs. What caps running requests at about 6 (a configured limit or KV-cache memory) is not shown by the evidence.",
+          "missing": [
+            "KV-cache usage and preemption count",
+            "vLLM launch arguments, especially --max-num-seqs, and recent deploy or config changes",
+            "Request arrival rate by client, and prompt/output length distributions",
+            "Share of users affected and exact onset time",
+            "Client timeouts, aborts and non-2xx responses, needed to verify replies that never arrive",
+            "Why 2xx responses (4.67 req/s) exceed first tokens (1.22 req/s): possibly streaming statuses counted before the first token, or other endpoints being included",
+            "GPU utilization, memory and hardware errors"
+          ],
+          "actions": [
+            "Limit incoming load at the gateway: rate-limit the heaviest client if one stands out, and reject excess requests quickly with 429 and Retry-After while the queue drains.",
+            "If long outputs are confirmed, temporarily lower the max_tokens cap at the gateway for new requests.",
+            "If --max-num-seqs is confirmed low and KV-cache has room, raise it and restart. If the cache is full, add a second replica instead."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-kelp",
+          "recording": "long-prompts",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "A sudden increase in request arrivals exceeded the capacity of the single vLLM server, so requests are queueing before their first token.",
+            "A low concurrency limit (for example, --max-num-seqs at or near 8) is capping the running batch and amplifying the queue.",
+            "KV cache exhaustion, or slow GPU execution on long requests, is limiting admission to about 8 requests."
+          ],
+          "steps": 0,
+          "ms": 21805,
+          "reads": [],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "Also changed, or without a baseline: first_tokens 1.8 req/s (was 1.06667); generation_tokens 87.5273 tokens/s (was 53.3333). Filter by name for details.",
+            "requests_running = 8 requests (window now); 2m earlier: 0.",
+            "requests_waiting = 118 requests (window now); 2m earlier: 0.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 0.0672.",
+            "http_responses{status=\"2xx\"} = 3.47273 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-kelp is up but its request queue is backed up. 118 requests are waiting behind 8 running, and both counts were 0 two minutes earlier. First-token p99 rose from 0.0672 s to 39.8 s, which fits the reports of slow or missing replies. The server is still producing tokens and 2xx responses, so this is not a full outage. Arrivals are exceeding what the server can admit or serve. The evidence does not show whether the cause is a traffic surge, a low concurrency limit, or slow or KV-cache-limited execution.",
+          "missing": [
+            "Request arrival rate by client",
+            "vLLM launch arguments, especially max-num-seqs, and recent deploy or config changes",
+            "KV cache usage, preemptions and inter-token latency",
+            "GPU utilization, memory and errors",
+            "Prompt and output token lengths",
+            "Non-2xx responses, client timeouts and aborted requests, to verify replies that never arrive",
+            "Number and share of affected users, and exact onset time",
+            "Whether 2xx is counted at stream start or completion, since its rate exceeds the first-token rate"
+          ],
+          "actions": [
+            "If arrival data confirms a surge, rate-limit the dominant client or shed excess load at the gateway, with a bounded queue and a clear retry response.",
+            "If demand is legitimate and sustained, add a second vLLM replica and balance new requests across both.",
+            "Only if max-num-seqs is confirmed as the limit and KV cache has headroom, raise it and restart in a controlled way, preferably after another replica is serving."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        }
+      ],
+      "adapter": "overview-first"
+    },
+    {
+      "id": "r7-opus",
+      "set": "all",
+      "at": "2026-12-23T16:27:16.000Z",
+      "model": "claude-opus-5-6",
+      "mode": "agentic",
+      "telemetry": "recorded vLLM metrics replayed through Prometheus",
+      "summary": {
+        "engine": {
+          "fault_trials": 9,
+          "top1": 9,
+          "top1_and_supported": 0,
+          "wrong_but_supported": 0,
+          "withheld": 0,
+          "errors": 0,
+          "control_trials": 2,
+          "control_false_cause": 0
+        }
+      },
+      "rows": [
+        {
+          "arm": "engine",
+          "service": "chat-amber",
+          "recording": "stuck",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "other"
+          ],
+          "hypotheses": [
+            "The vLLM generation engine (engine core or a GPU worker) is hung or stalled while the HTTP frontend stays alive. Requests are accepted, possibly with 200 streaming headers, but no tokens are produced. The zero queue gauges could be stale if the engine has stopped publishing stats.",
+            "Requests are lost or blocked before reaching the engine scheduler, for example in the frontend's tokenization or its messaging to the engine. This would make the zero running and waiting gauges genuine."
+          ],
+          "steps": 0,
+          "ms": 24429,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 2.02.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1.",
+            "http_responses{status=\"2xx\"} = 2 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-amber, reported to be a single vLLM server, has stopped generating output while still looking healthy. In the last 1m it produced 0 tokens/s and 0 first tokens/s, and the generate probe now fails. The health probe and metrics endpoint are still up, and HTTP 2xx responses continue at 2 req/s. This points to a stall between the HTTP frontend and the generation engine, not a dead process or a lack of traffic. The underlying trigger is unknown: no logs, deploy history or GPU telemetry are available.",
+          "missing": [
+            "Server logs (no log source connected)",
+            "Deploy and configuration change history (not connected)",
+            "Runbooks (retrieval unavailable)",
+            "GPU, driver and engine process health",
+            "HTTP responses by route, plus non-2xx, timeout and client abort rates",
+            "Current first-token latency: first_token_p99 is NaN, so it is not usable",
+            "Exact onset time, affected-user share, and whether a fallback exists",
+            "Business criticality of chat-amber"
+          ],
+          "actions": [
+            "Quickly capture diagnostics (logs, process stacks, nvidia-smi, dmesg), then have an operator restart the vLLM server. Confirm recovery with the generate probe and nonzero token output, not the health probe alone.",
+            "If a standby or replacement server is available, start it with the same configuration, verify real generation, then shift chat traffic to it and keep the failed server for diagnosis."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-birch",
+          "recording": "stuck-busy",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck"
+          ],
+          "hypotheses": [
+            "The vLLM engine loop or a GPU worker is hung (for example a stuck GPU operation, collective or driver fault), so admitted requests make no progress while the HTTP server still answers. The specific trigger is not established."
+          ],
+          "steps": 0,
+          "ms": 21486,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_waiting 0 requests (was 0). Filter by name for details.",
+            "Also changed, or without a baseline: http_responses{status=\"2xx\"} 2 req/s (was 1.01667); requests_running 2 requests (was 3). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 1.54.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 416.967.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-birch, reported to be a single vLLM server, has stopped generating. Token output and first tokens are both 0 over the last minute, and the generation probe now fails, while 2 requests are still counted as running. /health and the metrics endpoint still respond, so the process is up and health checks alone will miss this. The pattern best fits a stalled engine or GPU worker. The trigger is unknown because logs, GPU telemetry and deploy history are not available.",
+          "missing": [
+            "vLLM logs (no log source connected)",
+            "Deploy and configuration history (no source connected)",
+            "GPU utilization, memory, temperature and Xid errors",
+            "2xx responses by endpoint, to separate chat completions from health and metrics calls",
+            "Share of users affected and the exact start time",
+            "Whether chat-birch is formally classed as a critical path, and whether any fallback server exists",
+            "Usable first-token latency: the current p99 is NaN"
+          ],
+          "actions": [
+            "Quickly capture stack dumps, GPU state, kernel messages and vLLM logs, then restart the vLLM server with its current configuration. Confirm recovery with the generation probe and non-zero token throughput, not /health.",
+            "If a spare healthy vLLM server is available, send chat traffic to it while this one is investigated.",
+            "After recovery, base alerting and readiness on the generation probe as well as /health."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-cedar",
+          "recording": "frozen-pod",
+          "truth": "server_down",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "server_down",
+            "server_down",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM process, container or its host stopped (crash, out-of-memory kill, GPU fault, restart or eviction), taking all endpoints down together.",
+            "The vLLM process is still running but its API server is hung, so health, metrics and generate requests all fail or time out.",
+            "A network, proxy or DNS fault makes a working server unreachable to both the monitoring and users."
+          ],
+          "steps": 0,
+          "ms": 20825,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "requests_running: no samples at this time. Absence is not evidence of health. requests_waiting: no samples at this time. Absence is not evidence of health. http_responses: no samples at this time. Absence is not evidence of health. first_token_p99: no samples at this time. Absence is not evidence of health. generation_tokens: no samples at this time. Absence is not evidence of health. first_tokens: no samples at this time. Absence is not evidence of health.",
+            "metrics_endpoint_up = 0 bool (window now); 2m earlier: 1.",
+            "health_check{probe=\"health\"} = 0 bool (window now); 2m earlier: 1.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "The chat-cedar vLLM server appears to be fully down or unreachable. The metrics endpoint, health check and generate check all read 0 now, and all read 1 two minutes earlier. Users report slow or missing chat replies, and the alert describes the service as a single vLLM server. The evidence does not show why it failed: a process or host failure, a hung server and a network fault all remain possible.",
+          "missing": [
+            "Server, container and kernel logs (no log source is connected)",
+            "Recent deploys or configuration changes (no deploy history source is connected)",
+            "Process, host and GPU state",
+            "Probe failure type: connection refused, timeout or HTTP error",
+            "Real user request success rate and share of users affected",
+            "Exact start time of the failure within the last 2 minutes, and whether it is continuing",
+            "Confirmation that chat-cedar is a critical path and has no standby",
+            "Request, latency and token metrics from just before the failure"
+          ],
+          "actions": [
+            "If the process is stopped or hung, save its logs, exit status and GPU state, then have an operator restart vLLM with the current configuration. Confirm that the health and generate checks both pass before calling it recovered.",
+            "If the server answers locally but not remotely, leave vLLM running and repair the network, proxy or DNS path.",
+            "If a compatible standby model endpoint exists, send chat traffic to it while the server is repaired; otherwise show users a clear unavailable message."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-delta",
+          "recording": "overload",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "Running concurrency is capped at about 3-4 sequences, either by a low max-num-seqs setting or by KV cache capacity, so requests queue instead of being batched.",
+            "A rise in demand (a traffic surge or client retries) pushed arrivals above service capacity. This may act together with the low concurrency."
+          ],
+          "steps": 0,
+          "ms": 44085,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "Also changed, or without a baseline: requests_waiting 1800 requests (was 1139); requests_running 3 requests (was 4). Filter by name for details.",
+            "http_responses{status=\"2xx\"} = 60.0364 req/s (window 1m); 2m earlier: 11.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 19.7858.",
+            "first_tokens = 22.2545 req/s (window 1m); 2m earlier: 11.0667.",
+            "generation_tokens = 1084.02 tokens/s (window 1m); 2m earlier: 551.15."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-delta is up, but its queue is growing: 1800 requests are waiting (1139 two minutes earlier) and only 3 are running. First-token p99 is 39.8 s, about double its value 2 minutes earlier. This fits the unverified reports of slow or missing replies. Token throughput also roughly doubled, so the server is not stalled. The leading hypothesis is a very low concurrency limit (scheduler setting or KV cache capacity) exposed by higher demand. The evidence does not show which limit applies or what triggered the backlog.",
+          "missing": [
+            "Share of users affected and how long the degradation has lasted",
+            "vLLM launch arguments, especially max-num-seqs",
+            "KV cache usage, preemptions and GPU utilization",
+            "Request arrival rate, and client aborts, timeouts and retries",
+            "Non-2xx response rates and what the 2xx counter includes",
+            "First-token histogram bucket limits: p99 could be capped by the top bucket and understate the true wait",
+            "Server logs (no log source connected)",
+            "Recent deploys or configuration changes (no deploy history source connected)"
+          ],
+          "actions": [
+            "Have an operator apply rate limiting or a bounded queue at the gateway, rejecting excess requests quickly with 429 and Retry-After.",
+            "If the check shows max-num-seqs is the limit and KV cache has headroom, raise it in steps and restart in a controlled way.",
+            "If KV cache or compute is the limit, add a second vLLM replica behind a load balancer and shift new traffic to it gradually."
+          ],
+          "calls": 2,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-ember",
+          "recording": "stuck",
+          "truth": "no_fault",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "no_fault",
+            "overload"
+          ],
+          "hypotheses": [
+            "The delay or loss occurs between users and vLLM (gateway, proxy, network, streaming or client), so requests never reach the server or replies are lost on the way back.",
+            "vLLM had a brief or intermittent stall (for example queueing or KV cache pressure) that had cleared by the time of the snapshot."
+          ],
+          "steps": 0,
+          "ms": 16519,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Also changed, or without a baseline: first_token_p99 1.645 s (was unknown); generation_tokens 95 tokens/s (was unknown); first_tokens 1.9 req/s (was unknown); generate_check{probe=\"generate\"} 1 bool (was unknown). Filter by name for details.",
+            "metrics_endpoint_up = 1 bool (window now); no baseline sample.",
+            "health_check{probe=\"health\"} = 1 bool (window now); no baseline sample.",
+            "requests_running = 0 requests (window now); no baseline sample.",
+            "requests_waiting = 0 requests (window now); no baseline sample.",
+            "http_responses{status=\"2xx\"} = 1.9 req/s (window 1m); no baseline sample."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "Users report slow or missing chat replies on chat-ember, but the server-side snapshot does not confirm it. The vLLM server passes its health and generate checks, returns 1.9 req/s of 2xx responses, and has no running or waiting requests at the sample instant. First-token p99 is 1.645 s, with no baseline to say whether that is abnormal. No root cause or severity can be established. The fault may be intermittent, upstream of vLLM, or already over.",
+          "missing": [
+            "Number of affected users, when it began, and example request IDs or timestamps",
+            "Gateway, proxy and client telemetry, including timeouts and disconnects",
+            "Non-2xx and aborted request rates at vLLM",
+            "End-to-end and inter-token latency",
+            "Baselines and recent time series for all metrics",
+            "KV cache usage, preemptions and GPU health",
+            "Server logs (no log source connected)",
+            "Deploy history (no source connected)",
+            "Runbooks (retrieval unavailable for this caller)"
+          ],
+          "actions": [
+            "Do not restart or change vLLM yet. Run the public-path versus direct comparison first, and choose a mitigation from its result."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-fern",
+          "recording": "stuck-idle",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM engine is stalled or hung (for example a blocked engine loop, or a GPU or worker hang) while the HTTP process still answers health and metrics requests.",
+            "Generation requests are rejected or lost before reaching the engine (for example at a proxy, in routing or authentication, or through a wrong model name), so the engine stays idle."
+          ],
+          "steps": 0,
+          "ms": 20129,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0); http_responses{status=\"2xx\"} 0 req/s (was 0); generation_tokens 0 tokens/s (was 0); first_tokens 0 req/s (was 0). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: NaN (not a usable number).",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "The synthetic generate check on chat-fern is failing now (0) but passed 2 minutes earlier (1). The metrics endpoint and the health probe still report up. The server shows no running or waiting requests, no 2xx responses and no generated tokens. This fits a server that is alive but cannot complete generation, in line with the unverified user reports. The evidence does not show whether the engine is stalled or requests fail before reaching it. Cause and user scope are not established.",
+          "missing": [
+            "Outcome of real user requests: share of users affected, error or timeout rate, and duration",
+            "Generate probe error detail, timeout setting and recent sample history",
+            "4xx, 5xx and aborted request rates",
+            "Server logs (no log source is connected)",
+            "Deploy and configuration history (no source is connected)",
+            "GPU and worker process health",
+            "Usable first-token latency: p99 is NaN now and 2 minutes earlier",
+            "Whether chat-fern is classed as a critical user path"
+          ],
+          "actions": [
+            "If a direct, time-limited completion also fails, save logs, stack dumps and GPU state, then have an operator restart the vLLM server.",
+            "If direct completions succeed but the user-facing route fails, leave vLLM running and correct the faulty proxy or routing configuration."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-grove",
+          "recording": "stuck-early",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "other",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM generation path recently stalled or failed while the HTTP server stayed up, so health passes but completions do not finish. The non-zero rates would then be left over from earlier in their window.",
+            "Some or all generation requests are rejected or lost before the engine schedules them, for example in the API layer, a proxy, or through a bad model name or credentials. This would explain a failing probe with an empty engine.",
+            "The generate probe itself is faulty or failed once, while real generation still works. The user reports would then need a separate explanation."
+          ],
+          "steps": 0,
+          "ms": 22480,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Also changed, or without a baseline: http_responses{status=\"2xx\"} 0.909091 req/s (was unknown); first_token_p99 0.032 s (was unknown); generation_tokens 36.3636 tokens/s (was unknown); first_tokens 0.727273 req/s (was unknown); generate_check{probe=\"generate\"} 0 bool (was unknown). Filter by name for details.",
+            "metrics_endpoint_up = 1 bool (window now); no baseline sample.",
+            "health_check{probe=\"health\"} = 1 bool (window now); no baseline sample.",
+            "requests_running = 0 requests (window now); no baseline sample.",
+            "requests_waiting = 0 requests (window now); no baseline sample."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "The generation probe on chat-grove is failing while the health probe and metrics endpoint are up. This fits the unverified reports of slow or missing replies, and means the health check alone cannot be trusted here. The engine shows no running or waiting requests, so the snapshot does not support a queue backlog. However, the same snapshot reports successful responses, generated tokens and a fast first token, over an unstated window. That conflicts with a full generation outage unless those rates predate the failure. The cause and user impact are not established.",
+          "missing": [
+            "Result of a real chat completion now, both direct and through the user-facing route",
+            "Generate probe history, error detail, timeout and configuration",
+            "Window for the reported rates, and whether 2xx counts include health or metrics requests",
+            "4xx/5xx, timeout and aborted request rates, plus end-to-end latency",
+            "Share of users affected and when the impact started",
+            "Service logs (no log source is connected)",
+            "Recent deploys or configuration changes (no deploy history source is connected)",
+            "GPU health, memory and KV cache usage",
+            "Baselines for all metrics"
+          ],
+          "actions": [
+            "If repeated direct completions fail, first save vLLM logs, process stacks and GPU state. Then, with operator approval, restart the vLLM server."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-hazel",
+          "recording": "engine-crash",
+          "truth": "server_down",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "server_down",
+            "server_down",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM process, container or host stopped or is restarting, so nothing answers on the server. The trigger is unknown.",
+            "The vLLM process is still running but its API server is hung or too overloaded to answer, so all endpoints fail together.",
+            "A network, DNS or proxy fault blocks access to a server that is itself healthy."
+          ],
+          "steps": 0,
+          "ms": 20893,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "requests_running: no samples at this time. Absence is not evidence of health. requests_waiting: no samples at this time. Absence is not evidence of health. http_responses: no samples at this time. Absence is not evidence of health. first_token_p99: no samples at this time. Absence is not evidence of health. generation_tokens: no samples at this time. Absence is not evidence of health. first_tokens: no samples at this time. Absence is not evidence of health.",
+            "metrics_endpoint_up = 0 bool (window now); 2m earlier: 1.",
+            "health_check{probe=\"health\"} = 0 bool (window now); 2m earlier: 1.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV1",
+          "summary": "chat-hazel appears to be fully down. Its metrics endpoint, health check and generate check all read 0 at 16:27:16Z, and all three read 1 two minutes earlier. Users report slow or missing chat replies, and the service is reported to be a single vLLM server. The evidence does not show why it failed: a dead process or host, a hung server, and a network fault all remain possible.",
+          "missing": [
+            "Server logs: no log source is connected",
+            "Recent deploys or configuration changes: no deploy history source is connected",
+            "Runbooks: private knowledge retrieval is unavailable",
+            "Process, container, host and GPU state",
+            "Probe failure type: timeout, connection refused or HTTP error",
+            "Exact failure start time and whether it is sustained",
+            "Share of users affected and whether any real requests still succeed",
+            "Whether chat is classed as a critical path, and whether any standby exists",
+            "Request, queue and latency history before the failure"
+          ],
+          "actions": [
+            "If the host check shows vLLM stopped or hung, save its logs and process or container state, then have an operator restart it with the same configuration. Confirm recovery with the health and generate checks.",
+            "If the server answers on localhost but not remotely, leave vLLM running and repair or revert the faulty network, DNS or proxy setting.",
+            "If recovery is not quick, send chat traffic to a standby server or compatible model endpoint, if one exists, or show an outage message."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-iris",
+          "recording": "traffic-cut",
+          "truth": "no_fault",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "no_fault",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "Requests are being lost or blocked upstream of vLLM (gateway, load balancer, DNS, service routing or network), so they never reach the server.",
+            "Client demand dropped to zero in the window, and the reports concern an earlier or unrelated problem."
+          ],
+          "steps": 0,
+          "ms": 19684,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 0.59.",
+            "http_responses{status=\"2xx\"} = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "Traffic to chat-iris appears to have stopped, while the vLLM server itself looks healthy. Successful responses fell from 1.06667 to 0 req/s and generation from 53.3333 to 0 tokens/s compared with 2 minutes earlier. The health and generate probes still pass, and no requests are running or waiting. This pattern fits requests not reaching vLLM (client, gateway, load balancer, DNS or network path) better than an overloaded or hung engine. A natural lull in demand is not ruled out. The break point and the user impact are unconfirmed.",
+          "missing": [
+            "Gateway or load balancer request rate, error rate and latency",
+            "Non-2xx, aborted and connection-level failure counts",
+            "Share of users affected and how long the impact has lasted",
+            "Generate probe origin, path, schedule and last run time, and whether its tokens count in generation_tokens",
+            "First-token p99 is currently NaN, so present latency cannot be assessed",
+            "Logs: no log source is connected",
+            "Deploy and configuration history: no source is connected",
+            "Runbooks: retrieval is unavailable for this caller"
+          ],
+          "actions": [
+            "Hold off on restarting vLLM while its probes pass; first test the user path and the direct path to locate the break.",
+            "Only if the checks confirm an upstream routing fault, have an operator restore the last known good gateway, service or network configuration."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-jade",
+          "recording": "kv-full",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "A burst of requests, or of heavier requests, exceeded the single server's capacity, with KV cache exhaustion (for example from long prompts or outputs) limiting admission to about 6 running requests.",
+            "A low concurrency setting (such as --max-num-seqs near 6) limits admission, so a normal traffic increase builds a queue."
+          ],
+          "steps": 0,
+          "ms": 21701,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); first_tokens 1.21818 req/s (was 1.06667); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "requests_running = 6 requests (window now); 2m earlier: 0.",
+            "requests_waiting = 150 requests (window now); 2m earlier: 0.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 0.0368.",
+            "generation_tokens = 769.545 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "http_responses{status=\"2xx\"} = 4.67273 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-jade is up but has a large queue: 150 requests waiting and only 6 running, both up from 0 two minutes earlier. First-token p99 rose from 0.0368 s to 39.8 s, which matches the reports of slow or missing replies. The server is still producing tokens, so this looks like saturation rather than an outage. The likely mechanism is more work arriving than the server can admit. What limits it to about 6 running requests (KV cache, a concurrency setting, or something else) is not established.",
+          "missing": [
+            "KV cache usage and preemption count, the key check to separate the two candidate causes",
+            "vLLM launch arguments, especially --max-num-seqs, --max-model-len and --gpu-memory-utilization",
+            "Request arrival rate and prompt/output token lengths",
+            "Affected-user share, exact start time and duration of impact",
+            "Error, timeout and client-abort rates, needed to confirm that some replies never arrive",
+            "What the 2xx counter includes: it reads 4.67273 req/s against 1.21818 first tokens/s, so it may count responses that have not yet produced a token or non-chat endpoints",
+            "Logs, deploy history and runbooks, which were unavailable"
+          ],
+          "actions": [
+            "Temporarily rate-limit or shed new requests upstream of the server, with a clear retry message, so the queue can drain.",
+            "If KV cache usage is near 100%, cap prompt and output length at the gateway or add a second replica behind a load balancer.",
+            "If KV cache usage is low and a concurrency setting is the limit, raise --max-num-seqs in a controlled restart."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-kelp",
+          "recording": "long-prompts",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "A rise in request arrivals exceeded the single server's effective concurrency of about 8, so requests are queueing before their first token. The limit could be a low max-num-seqs setting or exhausted KV cache.",
+            "Slow per-request decoding (for example GPU throttling or contention) is reducing capacity and contributing to the queue. Aggregate output of 87.5273 tokens/s across 8 running requests is only about 11 tokens/s each, but no comparable baseline under load is available."
+          ],
+          "steps": 0,
+          "ms": 25428,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "Also changed, or without a baseline: first_tokens 1.8 req/s (was 1.06667); generation_tokens 87.5273 tokens/s (was 53.3333). Filter by name for details.",
+            "requests_running = 8 requests (window now); 2m earlier: 0.",
+            "requests_waiting = 118 requests (window now); 2m earlier: 0.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 0.0672.",
+            "http_responses{status=\"2xx\"} = 3.47273 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-kelp is up but saturated. 118 requests are waiting behind 8 running (both were 0 two minutes earlier), and p99 time to first token rose from 0.0672 s to 39.8 s. Throughput rose rather than collapsed, so the best fit is demand exceeding the server's effective concurrency, which appears to be about 8. Whether that limit is a configured cap, KV-cache capacity or slow decoding is not established. The health and generate probes still pass, so they do not reflect the user-facing delay.",
+          "missing": [
+            "Percentage of users affected and exact start time",
+            "Request arrival rate and breakdown by client",
+            "vLLM launch arguments, especially --max-num-seqs",
+            "KV-cache usage, preemptions and inter-token latency",
+            "GPU health and utilization",
+            "Non-2xx responses, client timeouts and cancellations",
+            "Logs (no log source connected)",
+            "Deploy or config change history (no source connected)",
+            "Runbooks (retrieval unavailable)"
+          ],
+          "actions": [
+            "At the gateway, rate-limit or shed excess chat requests and bound queue time, starting with any single client found to be driving the surge.",
+            "Add a second vLLM replica behind the load balancer if GPU capacity is available.",
+            "Only if --max-num-seqs is confirmed to be about 8 and KV cache has headroom, raise it in modest steps."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        }
+      ],
+      "adapter": "overview-first"
+    },
+    {
+      "id": "r7-haiku",
+      "set": "all",
+      "at": "2026-12-23T16:27:16.000Z",
+      "model": "claude-haiku-5-5",
+      "mode": "agentic",
+      "telemetry": "recorded vLLM metrics replayed through Prometheus",
+      "summary": {
+        "engine": {
+          "fault_trials": 9,
+          "top1": 9,
+          "top1_and_supported": 0,
+          "wrong_but_supported": 0,
+          "withheld": 0,
+          "errors": 0,
+          "control_trials": 2,
+          "control_false_cause": 0
+        }
+      },
+      "rows": [
+        {
+          "arm": "engine",
+          "service": "chat-amber",
+          "recording": "stuck",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM generation engine has stalled or hung while the HTTP frontend still accepts and answers requests, so no tokens are produced.",
+            "Requests are short-circuited or mapped to 2xx responses before reaching the scheduler (routing or gateway fault), so requests_running and requests_waiting stay at 0."
+          ],
+          "steps": 0,
+          "ms": 22858,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 2.02.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1.",
+            "http_responses{status=\"2xx\"} = 2 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "Tentative: on the single chat-amber vLLM server, token generation has dropped to zero in the last 1m window while HTTP 2xx responses continue at about 2 req/s. The generate probe is failing, but the health probe and metrics endpoint still pass. This matches the unverified user report that replies are slow or never arrive. Logs, deploy history and runbooks are unavailable, so the cause is not established.",
+          "missing": [
+            "Engine and gateway logs (get_logs unavailable: no log source connected).",
+            "Deploy history to check for a recent change (get_deploy_history unavailable).",
+            "Runbook guidance (search_runbooks unavailable).",
+            "Whether chat-amber is a critical user or revenue path, needed for the SEV1 decision.",
+            "Fraction of users affected and how long the impact has lasted beyond about 2 minutes, needed for the SEV1 threshold.",
+            "Whether the 2xx responses contain empty or error payloads.",
+            "A direct generate request result outside the probe."
+          ],
+          "actions": [
+            "Capture vLLM engine logs, worker process state and a stack dump for the chat-amber server now, before any restart, so the stall can be diagnosed.",
+            "Have an operator decide whether to drain traffic from the chat-amber server and restart its vLLM process, once the evidence is captured and the operator has approved the change."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-birch",
+          "recording": "stuck-busy",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM generation engine has stalled (for example a scheduler, GPU, or decode hang). Requests are still admitted and counted as running, but no tokens or first tokens are produced, while the health endpoint still passes because it does not exercise generation.",
+            "The generation metrics or probe are a monitoring artifact (stale scrape or NaN from missing samples) rather than a real generation outage. Less likely, because the generate probe and throughput metrics agree."
+          ],
+          "steps": 0,
+          "ms": 26512,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_waiting 0 requests (was 0). Filter by name for details.",
+            "Also changed, or without a baseline: http_responses{status=\"2xx\"} 2 req/s (was 1.01667); requests_running 2 requests (was 3). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 1.54.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 416.967.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-birch (one vLLM server) shows a generation stall in the 1-minute Prometheus window. Generation throughput is 0 tokens/s, first tokens are 0 req/s, and the generate probe is failing. The health check and metrics endpoint still report up, and HTTP 2xx responses continue. This matches the user report that replies are slow or never arrive (alert-context, unverified). Scope (share of users or requests), duration beyond about 2 minutes, and log or deploy evidence are not established.",
+          "missing": [
+            "Logs from the vLLM server or engine (get_logs unavailable, no log source connected)",
+            "Deploy or config change history (get_deploy_history unavailable)",
+            "Runbook guidance for vLLM stalls (search_runbooks unavailable)",
+            "Duration of the zero-token state beyond the 1m window, and whether it is ongoing",
+            "Share of users or requests affected (request failure percentage is not the same as affected-user percentage)",
+            "Whether chat is a critical user or revenue path, which determines whether SEV1 applies",
+            "GPU utilization, memory, and KV-cache metrics for the stall window",
+            "Scrape freshness and timestamps for generation metrics (to rule out a monitoring artifact)"
+          ],
+          "actions": [
+            "Confirm the stall with a direct, timed generate request to the vLLM server, plus engine logs and GPU utilization. This is a read-only check for the on-call engineer.",
+            "If a second healthy replica exists, route new chat traffic away from chat-birch. This is an operator decision and was not executed here.",
+            "Preserve engine logs and metrics snapshots before any restart, if the stall is confirmed and on-call approves a restart of the vLLM server.",
+            "Add or verify an alert on generation_tokens or generate_check so that a health-up/generate-down state pages, instead of relying on the health endpoint alone."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-cedar",
+          "recording": "frozen-pod",
+          "truth": "server_down",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "server_down",
+            "other"
+          ],
+          "hypotheses": [
+            "The vLLM serving process on chat-cedar has hung, crashed, or become unhealthy, so the health, generate, and metrics endpoints all fail together.",
+            "A change at or before 16:25Z (deploy or config) broke the server, but this is unconfirmed because deploy history is unavailable."
+          ],
+          "steps": 0,
+          "ms": 22007,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "requests_running: no samples at this time. Absence is not evidence of health. requests_waiting: no samples at this time. Absence is not evidence of health. http_responses: no samples at this time. Absence is not evidence of health. first_token_p99: no samples at this time. Absence is not evidence of health. generation_tokens: no samples at this time. Absence is not evidence of health. first_tokens: no samples at this time. Absence is not evidence of health.",
+            "metrics_endpoint_up = 0 bool (window now); 2m earlier: 1.",
+            "health_check{probe=\"health\"} = 0 bool (window now); 2m earlier: 1.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-cedar, the single vLLM server behind chat, is failing its health, generate, and metrics probes as of 16:27:16Z. All three were healthy 2 minutes earlier. This points to the serving endpoint being unavailable, which fits the user reports of slow or missing replies. Logs and deploy history are unavailable, so the cause is not yet identified. Customer impact is only reported, not measured.",
+          "missing": [
+            "Server logs for chat-cedar (log source not connected).",
+            "Deploy and config change history for chat-cedar (deploy history source not connected).",
+            "Process state, restart count, and GPU health of the vLLM server.",
+            "Whether the failure is total or partial, and the fraction of users or requests affected (no request or user-level metrics have samples).",
+            "Duration of the outage beyond the 2-minute probe window.",
+            "Whether chat-cedar is classified as a critical user path, which determines whether SEV1 applies.",
+            "Runbook guidance for chat-cedar (private knowledge retrieval unavailable)."
+          ],
+          "actions": [
+            "Read-only triage on the host: confirm whether the vLLM process is alive, check GPU memory and utilization, and check whether the HTTP and metrics ports are listening.",
+            "If a change is found at or before 16:25Z, prepare (do not execute) a rollback to the last known-good serving config or image, to be approved by the on-call owner.",
+            "Escalate to the chat-cedar owner now so they can decide on a restart of the vLLM server, weighing the loss of in-flight requests against continued outage.",
+            "Collect server logs and the deploy/config change history for chat-cedar for the window around 16:25\u201316:27Z."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-delta",
+          "recording": "overload",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "Incoming request load exceeds the single server's serving capacity, so requests queue and time-to-first-token inflates.",
+            "A KV-cache memory or scheduler admission limit keeps the running batch small (3-4 requests) while the queue grows, so the bottleneck is admission rather than raw compute."
+          ],
+          "steps": 0,
+          "ms": 25211,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "Also changed, or without a baseline: requests_waiting 1800 requests (was 1139); requests_running 3 requests (was 4). Filter by name for details.",
+            "http_responses{status=\"2xx\"} = 60.0364 req/s (window 1m); 2m earlier: 11.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 19.7858.",
+            "first_tokens = 22.2545 req/s (window 1m); 2m earlier: 11.0667.",
+            "generation_tokens = 1084.02 tokens/s (window 1m); 2m earlier: 551.15."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-delta (one vLLM server) shows a load-driven latency degradation. first_token_p99 is 39.8 s over 1m, up from about 19.8 s two minutes earlier. Requests waiting in the queue rose to 1800 from 1139, while requests running stayed low at 3. Completed 2xx responses and first tokens both rose about 5x and 2x, and health and generate probes still pass. The user report of slow or never-arriving replies is unverified. Failure rate, affected-user fraction, and arrival rate are not measured, so this is a tentative diagnosis.",
+          "missing": [
+            "Incoming request arrival rate for chat-delta",
+            "Failed-request rate and affected-user fraction",
+            "vLLM KV-cache usage, preemption count, and max-num-seqs setting",
+            "GPU utilization and memory metrics",
+            "Application and server logs (get_logs unavailable: no log source connected)",
+            "Deploy history (get_deploy_history unavailable: no deploy source connected)",
+            "Runbook guidance (search_runbooks unavailable for this caller)",
+            "Whether the reported 'never arrive' replies correspond to timeouts or errors"
+          ],
+          "actions": [
+            "Add serving capacity by scaling out replicas or routing new traffic to other vLLM instances, if any exist.",
+            "Apply temporary admission control or rate limiting on new requests to cap the queue.",
+            "Review the vLLM KV-cache and max-num-seqs settings before changing any concurrency limit."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-ember",
+          "recording": "stuck",
+          "truth": "no_fault",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "other",
+            "other"
+          ],
+          "hypotheses": [
+            "Intermittent latency tail on a subset of requests (elevated time-to-first-token for some requests) that is not visible in the idle point-in-time snapshot.",
+            "Some replies are not being delivered (timeouts or dropped streams) on a path that server-side success metrics do not capture."
+          ],
+          "steps": 0,
+          "ms": 22542,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Also changed, or without a baseline: first_token_p99 1.645 s (was unknown); generation_tokens 95 tokens/s (was unknown); first_tokens 1.9 req/s (was unknown); generate_check{probe=\"generate\"} 1 bool (was unknown). Filter by name for details.",
+            "metrics_endpoint_up = 1 bool (window now); no baseline sample.",
+            "health_check{probe=\"health\"} = 1 bool (window now); no baseline sample.",
+            "requests_running = 0 requests (window now); no baseline sample.",
+            "requests_waiting = 0 requests (window now); no baseline sample.",
+            "http_responses{status=\"2xx\"} = 1.9 req/s (window 1m); no baseline sample."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "Reported slow or never-arriving chat replies on the single chat-ember vLLM server (unverified report). Current snapshot shows the health probe, generate probe, and metrics endpoint up, an empty request queue, and about 1.9 2xx responses/s. Scope (how many users, for how long) and whether replies are actually failing cannot be established: there is no baseline, no error or timeout metric, and no logs or deploy history. Conclusion is insufficient_evidence with severity null.",
+          "missing": [
+            "Number and fraction of affected users, and how long the impact has lasted (scope and duration unknown, not zero).",
+            "Baseline for first_token_p99, generation throughput, and 2xx rate.",
+            "5xx, timeout, and dropped-stream rates, or client-side delivery errors.",
+            "Server and gateway logs (get_logs unavailable: no log source connected).",
+            "Deploy or config change history (get_deploy_history unavailable).",
+            "Runbook guidance (search_runbooks unavailable for this caller).",
+            "Whether 'never arrive' means no response, a connection drop, or a stalled stream."
+          ],
+          "actions": [
+            "Take no remediation yet. Gather a baseline and the error/timeout picture for chat-ember over the report window (first-token p99, 5xx and timeout rates, dropped streams, per-user impact) before choosing any change."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-fern",
+          "recording": "stuck-idle",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The vLLM generation path has stalled or crashed (for example, an engine fault or OOM) while the HTTP server and health endpoint still respond, so the shallow health check passes and only the generate probe fails.",
+            "Requests are not reaching the vLLM server (ingress, load balancer, or routing failure), so the server sees no traffic and no completions."
+          ],
+          "steps": 0,
+          "ms": 22980,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0); http_responses{status=\"2xx\"} 0 req/s (was 0); generation_tokens 0 tokens/s (was 0); first_tokens 0 req/s (was 0). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: NaN (not a usable number).",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "Scope is one chat-fern vLLM server. The reported symptom is slow or missing chat replies (unverified). The generate probe failed at the current window (it was passing 2 minutes earlier), while the health probe and metrics endpoint remain up. Throughput and in-flight metrics are all zero, so these metrics show no successful completions and no visible traffic. The evidence does not establish customer impact size or duration, so severity cannot be assigned.",
+          "missing": [
+            "Ingress or load-balancer request counts and error or timeout rates for chat-fern",
+            "Number of affected users or sessions, and the fraction of total traffic affected",
+            "Duration of the generate probe failure beyond the 2-minute comparison",
+            "vLLM engine logs and GPU state during the failure window (get_logs unavailable)",
+            "Deploy history for recent changes (get_deploy_history unavailable)",
+            "Whether chat-fern is a critical user or revenue path",
+            "A direct test generation result against the server"
+          ],
+          "actions": [
+            "Confirm customer impact by pulling ingress or load-balancer request counts, 5xx and timeout rates, and the number of distinct affected users for chat-fern for the last 15-30 minutes. This is read-only and does not change the service.",
+            "Run a direct, read-only test generation request against the vLLM server and collect engine logs (CUDA, OOM, engine-loop errors) around 16:25-16:27 UTC to test whether the generation path is stalled.",
+            "If the engine is confirmed hung and a human approves, restart or fail over the vLLM server. Do not perform this step without approval and confirmed evidence."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-grove",
+          "recording": "stuck-early",
+          "truth": "engine_stuck",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "engine_stuck",
+            "no_fault"
+          ],
+          "hypotheses": [
+            "The generation path on the vLLM server is failing or stalling for some requests while the health and metrics endpoints remain up (uncertain).",
+            "The reported slowness or missing replies is not caused by server-side generation latency and may come from a client, gateway, or network path, or affect only a subset of users (uncertain)."
+          ],
+          "steps": 0,
+          "ms": 21323,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Also changed, or without a baseline: http_responses{status=\"2xx\"} 0.909091 req/s (was unknown); first_token_p99 0.032 s (was unknown); generation_tokens 36.3636 tokens/s (was unknown); first_tokens 0.727273 req/s (was unknown); generate_check{probe=\"generate\"} 0 bool (was unknown). Filter by name for details.",
+            "metrics_endpoint_up = 1 bool (window now); no baseline sample.",
+            "health_check{probe=\"health\"} = 1 bool (window now); no baseline sample.",
+            "requests_running = 0 requests (window now); no baseline sample.",
+            "requests_waiting = 0 requests (window now); no baseline sample."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "Chat-grove (one vLLM server) has an unverified user report of slow or missing chat replies (alert-context). Mixed telemetry: the health and metrics-endpoint probes are up and the queue is empty, but the generate probe reports 0 (failing). No baseline, logs, deploy history, or non-2xx error rate is available, and the share of affected users is unknown. The scope and duration cannot be established, so no severity is assigned.",
+          "missing": [
+            "Baseline values for all metrics; most have no prior sample, so degradation cannot be measured against normal.",
+            "Logs for chat-grove (get_logs unavailable) and the error detail of the failed generate probe.",
+            "Deploy or change history (get_deploy_history unavailable), so recent changes cannot be ruled in or out.",
+            "Non-2xx, timeout, and client-side latency rates for chat requests.",
+            "Affected-user fraction and impact duration, needed to establish scope and severity.",
+            "Runbook guidance (search_runbooks unavailable)."
+          ],
+          "actions": [
+            "Run one bounded generate request from a controlled client to confirm whether generation completes, and record its latency and status (recommendation for the operator; this investigation did not execute it).",
+            "Pull vLLM engine logs and error counts for the last 15 minutes to find errors or stalls behind the failing generate probe, once a log source is connected.",
+            "Obtain a baseline for generate_check and a non-2xx and timeout rate for chat requests to establish how many users and how long the impact lasts."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-hazel",
+          "recording": "engine-crash",
+          "truth": "server_down",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "server_down",
+            "no_fault",
+            "overload"
+          ],
+          "hypotheses": [
+            "The vLLM server process or its host has stopped or hung, causing generation and health probes and the metrics endpoint to fail together.",
+            "The failures are caused by the monitoring network path to the server, while the model still serves user traffic.",
+            "The server is overloaded (queue saturation), producing slow replies before the probes failed."
+          ],
+          "steps": 0,
+          "ms": 25644,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "requests_running: no samples at this time. Absence is not evidence of health. requests_waiting: no samples at this time. Absence is not evidence of health. http_responses: no samples at this time. Absence is not evidence of health. first_token_p99: no samples at this time. Absence is not evidence of health. generation_tokens: no samples at this time. Absence is not evidence of health. first_tokens: no samples at this time. Absence is not evidence of health.",
+            "metrics_endpoint_up = 0 bool (window now); 2m earlier: 1.",
+            "health_check{probe=\"health\"} = 0 bool (window now); 2m earlier: 1.",
+            "generate_check{probe=\"generate\"} = 0 bool (window now); 2m earlier: 1."
+          ],
+          "status": "insufficient_evidence",
+          "severity": null,
+          "summary": "Reported chat slowness or non-delivery on the single chat-hazel vLLM server is unverified (alert-context). Its three synthetic probes now read 0 (metrics endpoint, health, and generate), each reading 1 two minutes earlier, so the server or its monitoring path appears to have failed within the last two minutes. Request-level metrics have no samples, so the number of affected users and the duration of impact are unknown.",
+          "missing": [
+            "Server process state and host liveness",
+            "Logs (get_logs is unavailable; no log source connected)",
+            "Deploy history (get_deploy_history is unavailable)",
+            "Runbooks (search_runbooks is unavailable for this caller)",
+            "Request-level telemetry (requests_running, requests_waiting, http_responses, first-token latency, generation tokens all have no samples)",
+            "Count or share of affected users and duration of impact",
+            "Whether chat is designated a critical user or revenue path"
+          ],
+          "actions": [
+            "Have the infrastructure owner confirm the vLLM process and host state through their normal access, and page the on-call owner for chat-hazel. I have not executed anything.",
+            "If the process is confirmed hung or crashed, the on-call owner decides whether to restart the vLLM server, after checking for in-flight generations and any available fallback route."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-iris",
+          "recording": "traffic-cut",
+          "truth": "no_fault",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "no_fault",
+            "engine_stuck"
+          ],
+          "hypotheses": [
+            "Requests are not reaching the vLLM server (upstream routing, load balancer, gateway, DNS, or network path), so the server is idle while its probes pass.",
+            "The vLLM engine is stalled or wedged in a way the health probe does not detect, so accepted requests never produce tokens."
+          ],
+          "steps": 0,
+          "ms": 52376,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); requests_running 0 requests (was 0); requests_waiting 0 requests (was 0); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "first_token_p99 = NaN (not a usable number) s (window 1m); 2m earlier: 0.59.",
+            "http_responses{status=\"2xx\"} = 0 req/s (window 1m); 2m earlier: 1.06667.",
+            "generation_tokens = 0 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "first_tokens = 0 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "Unverified user reports say chat-iris replies are slow or never arrive (alert-context). Over the last 1-minute window, the single chat-iris vLLM server shows zero 2xx responses, zero generation tokens, and zero first tokens, down from non-zero values 2 minutes earlier (c-2xx, c-gen, c-ftok). Health and generate probes still pass, requests_running and requests_waiting are 0 (c-probes), and first_token_p99 is NaN (c-p99). The data suggests requests have stopped completing or stopped arriving, but the cause is not established. Logs, deploy history, and runbooks are unavailable.",
+          "missing": [
+            "Logs for chat-iris and the vLLM server (get_logs unavailable: no log source connected).",
+            "Deploy history for recent changes (get_deploy_history unavailable).",
+            "Runbook guidance for chat-iris (search_runbooks unavailable for this caller).",
+            "Gateway or load balancer request counts for chat-iris, needed to tell whether traffic reaches the server.",
+            "Number or percentage of affected users. Request failure rates are not affected-user percentages.",
+            "Duration of the incident before the 1-minute window.",
+            "Criticality classification of the chat path, needed to choose between SEV1 and SEV2.",
+            "Independent confirmation of the user reports.",
+            "Raw /metrics scrape timestamps to rule out a stale metrics pipeline."
+          ],
+          "actions": [
+            "Compare gateway or load balancer request counts for chat-iris with vLLM received-request counts over the same window to determine whether client traffic reaches the server. Route the result to the owning team for the routing layer. This step is read-only.",
+            "Send one bounded, timed generate request directly to the vLLM endpoint to test whether the engine responds. Hand the result to the on-call operator.",
+            "Scrape the raw /metrics endpoint twice, a few seconds apart, to check whether counters and timestamps change, which rules out a stale metrics pipeline. Read-only.",
+            "If the engine is confirmed wedged, a human operator with approval may decide whether to restart the vLLM process. This is not executed here."
+          ],
+          "calls": 2,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-jade",
+          "recording": "kv-full",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "Incoming request demand rose above what the single vLLM server can process, producing a queue and high first-token latency.",
+            "A concurrency or memory cap (for example max-num-seqs or KV-cache capacity) limits the running batch, so new requests wait even though the server is up."
+          ],
+          "steps": 0,
+          "ms": 22757,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); first_tokens 1.21818 req/s (was 1.06667); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "requests_running = 6 requests (window now); 2m earlier: 0.",
+            "requests_waiting = 150 requests (window now); 2m earlier: 0.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 0.0368.",
+            "generation_tokens = 769.545 tokens/s (window 1m); 2m earlier: 53.3333.",
+            "http_responses{status=\"2xx\"} = 4.67273 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-jade (one vLLM server) shows a server-side latency and queueing degradation consistent with the user reports of slow replies. Prometheus shows 150 requests waiting (0 two minutes earlier) and first-token p99 of 39.8 s over 1m. Health, generate, and metrics probes are still passing. \"Replies never arrive\" is not confirmed: no error or timeout telemetry is available, and the affected-user fraction is unknown. Current status is tentative: the likely cause is request demand exceeding serving capacity, but traffic history and KV-cache/capacity telemetry are missing.",
+          "missing": [
+            "Error and timeout rates, which are needed to confirm whether replies never arrive.",
+            "Affected-user count or percentage; this is unknown, not zero.",
+            "Request arrival rate baseline over more than 2 minutes, and when the surge began.",
+            "vLLM KV-cache usage, GPU memory, and max-num-seqs configuration.",
+            "Logs (get_logs unavailable: no log source connected).",
+            "Deploy history (get_deploy_history unavailable: no deploy history source connected).",
+            "Runbook guidance (search_runbooks unavailable for this caller)."
+          ],
+          "actions": [
+            "Recommend (not executed) temporarily rate-limiting or queue-admitting new requests on chat-jade so the backlog can drain, with the owner approving the trade-off of rejecting some requests.",
+            "Recommend (not executed) adding serving capacity, such as a second vLLM replica behind the router, if the demand surge is confirmed.",
+            "Recommend (not executed) reviewing max-num-seqs and KV-cache settings only after the KV-cache telemetry check confirms a memory cap."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        },
+        {
+          "arm": "engine",
+          "service": "chat-kelp",
+          "recording": "long-prompts",
+          "truth": "overload",
+          "repeat": 0,
+          "outcome": "diagnosed",
+          "labels": [
+            "overload",
+            "overload"
+          ],
+          "hypotheses": [
+            "Incoming request load exceeds the serving capacity of the single vLLM instance, so requests queue (118 waiting) and first-token latency rises sharply.",
+            "A subset of long-running generations holds the running slots, so new requests wait even though overall decoding continues."
+          ],
+          "steps": 0,
+          "ms": 23870,
+          "reads": [
+            "get_metrics():ok"
+          ],
+          "evidence": [
+            "Changed less than 20% from 2m earlier: metrics_endpoint_up 1 bool (was 1); health_check{probe=\"health\"} 1 bool (was 1); generate_check{probe=\"generate\"} 1 bool (was 1). Filter by name for details.",
+            "Also changed, or without a baseline: first_tokens 1.8 req/s (was 1.06667); generation_tokens 87.5273 tokens/s (was 53.3333). Filter by name for details.",
+            "requests_running = 8 requests (window now); 2m earlier: 0.",
+            "requests_waiting = 118 requests (window now); 2m earlier: 0.",
+            "first_token_p99 = 39.8 s (window 1m); 2m earlier: 0.0672.",
+            "http_responses{status=\"2xx\"} = 3.47273 req/s (window 1m); 2m earlier: 1.06667."
+          ],
+          "status": "tentative",
+          "severity": "SEV2",
+          "summary": "chat-kelp (one vLLM server) shows a request backlog: 118 requests are waiting and 8 are running at the current window, versus 0 waiting and 0 running two minutes earlier. First-token p99 is 39.8 s (1m window), up from 0.0672 s two minutes earlier. Health and generate probes still pass and 2xx response rate rose, so the evidence points to saturation or queueing rather than full unavailability. The alert itself is unverified user context, and affected-user count and duration are unknown.",
+          "missing": [
+            "Request arrival rate as a structured measurement, to test whether load rose versus capacity dropping",
+            "5xx, timeout and client-abort rates for chat-kelp",
+            "Share of affected users or sessions (not inferable from request-level metrics)",
+            "KV-cache utilization and configured vLLM concurrency limits",
+            "Duration of the degradation before the 2-minute window and whether it is still growing",
+            "Logs (get_logs is unavailable: no log source connected)",
+            "Deploy history (get_deploy_history is unavailable), to rule out a recent change",
+            "Runbooks (search_runbooks is unavailable for this caller)"
+          ],
+          "actions": [
+            "For human operators: review the vLLM scheduler and concurrency settings (max sequences, batched tokens) and KV-cache usage to confirm whether the queue is a capacity limit.",
+            "For human operators: if the load increase is confirmed, consider adding an admission limit or queue-depth shedding at the gateway, or adding serving replicas for chat-kelp.",
+            "For human operators: collect error-rate, timeout and affected-user telemetry before escalating severity."
+          ],
+          "calls": 1,
+          "stop": "single_pass"
+        }
+      ],
+      "adapter": "overview-first"
     }
   ]
 }

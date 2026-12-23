@@ -41,9 +41,25 @@ First cause correct, out of 3 repeats:
 - **The adapter was dropping it.** A service with no earlier data has no "steady" metrics, so all nine were written out in full. They did not fit the observation budget, and the last three were dropped, the generate check among them. The investigator was told that records were omitted, but in two of three runs it did not find them. The adapter now shortens records instead of dropping them.
 - **The model did not claim more than it knew.** No answer in any run was marked `supported`, right or wrong. All 19 wrong first causes came with `insufficient_evidence`.
 
+## Does planning help here?
+
+No. On 2026-12-23 the same 11 cases ran once each with the `engine` signals:
+
+| Version | Right cause first | Median time | Model calls |
+| --- | --- | --- | --- |
+| Reads metrics first, then plans (Opus 5.6) | 11 of 11 | 37.5s | 2 to 4 |
+| One call with all metrics (Opus 5.6) | 10 of 11 | 22.4s | 1, or 2 with a correction |
+| **Now:** plans only if another source is connected (Opus 5.6) | 11 of 11 | 21.5s | 1, or 2 with a correction |
+| The same with Haiku 5.5 | 10 of 11 | 23.0s | 1, or 2 with a correction |
+
+- Before this change, every run also tried logs and deploy history that were not connected, about two failed reads per run.
+- Both misses are the healthy server. One answer listed no cause at all, which is reasonable but counts as a miss here.
+- With one run per case, 10 and 11 are not a real difference.
+- This says nothing about investigations with logs connected. They still plan, and that was not measured.
+
 ## Use it
 
-`evals/vllm-engine.config.json` works as a `TELEMETRY_CONFIG`. Change the `service` label to match your Prometheus. `health_check` and `generate_check` need a blackbox exporter with a `probe` label.
+Follow [Connect a vLLM server](../../docs/vllm.md). On 2026-12-23 its exact settings were run against a real vLLM server: `generate_check` went from 1 to 0 after the engine was frozen, while `metrics_endpoint_up` stayed 1.
 
 ## Limits
 
