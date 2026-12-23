@@ -1,0 +1,11 @@
+{
+  "baseline_minutes": 2,
+  "metrics": [
+    { "name": "metrics_endpoint_up", "description": "1 = the server answers /metrics", "unit": "bool", "window": "now", "query": "up{service=\"$service\"}" },
+    { "name": "health_check", "description": "1 = GET /health returned 200", "unit": "bool", "window": "now", "query": "probe_success{service=\"$service\",probe=\"health\"}" },
+    { "name": "requests_running", "description": "requests in the engine", "unit": "requests", "window": "now", "query": "sum(vllm:num_requests_running{service=\"$service\"})" },
+    { "name": "requests_waiting", "description": "queue length", "unit": "requests", "window": "now", "query": "sum(vllm:num_requests_waiting{service=\"$service\"})" },
+    { "name": "http_responses", "description": "finished http requests by status, errors", "unit": "req/s", "window": "1m", "query": "sum by (status) (rate(http_requests_total{service=\"$service\"}[1m]))" },
+    { "name": "first_token_p99", "description": "time to first token, latency", "unit": "s", "window": "1m", "query": "histogram_quantile(0.99, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{service=\"$service\"}[1m])))" }
+  ]
+}
