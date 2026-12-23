@@ -13,7 +13,18 @@ A read-only agent collects metrics, logs, deploys and runbooks. It returns likel
 
 ## Does it find the cause?
 
-On 2026-12-19 I stored ten simulated faults in real Prometheus and Loki servers and ran each up to three times:
+**On recorded failures of a real vLLM server** (2026-12-22, Claude Opus 5.6, 11 cases, 3 runs each), the metrics you connect mattered most. This is how often the right cause came first when the engine was stuck but the API still answered:
+
+| Stuck engine | API metrics only | With a check that generates a token |
+|---|---:|---:|
+| Nothing shown as running | 0 of 3 | 3 of 3 |
+| Requests shown as running | 3 of 3 | 3 of 3 |
+| No traffic | 0 of 3 | 3 of 3 |
+| Stuck for only 35 seconds | 0 of 3 | 3 of 3 |
+
+The last row was 1 of 3 until this test exposed a bug: the agent dropped metrics when a service had no history. See the [method, all cases and limits](./notes/reports/vllm-fault-eval.md).
+
+**On simulated faults**, with DeepSeek: on 2026-12-19 I stored ten simulated faults in real Prometheus and Loki servers and ran each up to three times:
 
 | Version | Right cause ranked first | Median time | Estimated cost per run |
 |---|---:|---:|---:|
@@ -47,6 +58,8 @@ Custom investigations can read Prometheus metrics and Loki logs:
 2. In `.env.local`, set `TELEMETRY_CONFIG=telemetry.config.json` with `PROMETHEUS_URL`, `LOKI_URL`, or both.
 3. Check the connection without spending model tokens: `npm run telemetry:check -- --service checkout`
 4. Open **Investigate**, choose **Custom incident**, and enter the same service name.
+
+Running vLLM? [This guide](./docs/vllm.md) has ready-made queries and a check that notices a stuck engine.
 
 The model can only pick from the metrics you list and supply literal search text; it never writes PromQL or LogQL. Each metric is compared with an earlier baseline, similar log lines are grouped, and supported credential patterns are redacted before evidence reaches the model provider. Failed queries and unconnected sources are recorded in the trace. On hosted deployments, only callers with incident-data access can trigger live reads. Metric values and log excerpts are sent to your configured model provider, so confirm that is allowed for your data.
 
