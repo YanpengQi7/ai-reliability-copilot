@@ -1,0 +1,12 @@
+{
+  "written": "2026-12-22, before any of these cases was diagnosed",
+  "rule": "The three signal sets, prompts, alert text and labels stay as they were in commit 8c7fce1. Every case is reported, including misses.",
+  "cases": [
+    { "recording": "stuck-idle", "cutoff": 150, "truth": "engine_stuck", "why": "Engine frozen while no requests arrive. Recorded earlier, never diagnosed." },
+    { "recording": "stuck-early", "cutoff": 95, "truth": "engine_stuck", "why": "Engine frozen, read 35 seconds into the fault instead of 90." },
+    { "recording": "engine-crash", "cutoff": 150, "truth": "server_down", "why": "Engine process killed. If the API process survives in the recording, the truth is engine_stuck instead; decided from the recording, before diagnosis." },
+    { "recording": "traffic-cut", "cutoff": 150, "truth": "no_fault", "why": "Requests stop reaching a healthy server, as when a gateway drops it." },
+    { "recording": "kv-full", "cutoff": 150, "truth": "overload", "why": "Long answers fill a small KV cache, so few requests can run." },
+    { "recording": "long-prompts", "cutoff": 150, "truth": "overload", "why": "A second client sends very long prompts." }
+  ]
+}
