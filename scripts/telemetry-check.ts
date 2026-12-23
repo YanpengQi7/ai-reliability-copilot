@@ -27,7 +27,8 @@ async function main() {
   if (telemetry.loki) reads.push(["get_logs", { service, query }]);
   for (const [index, [tool, input]] of reads.entries()) {
     const step = await dispatchTool(index + 1, tool, input, context);
-    console.log(`\n${tool}: ${step.status} (${step.latency_ms}ms)\n${step.observation}`);
+    console.log(`\n${tool}: ${step.status} (${step.latency_ms}ms)\n${step.evidence?.length ? step.evidence.map(e => `- ${e.text}`).join("\n") : step.observation}`);
+    if (step.reason === "observation_budget") console.log("Some records did not fit and are hidden from the model. Use fewer metrics or series.");
     if (step.status === "error") failed = true;
   }
   if (failed) process.exitCode = 1;

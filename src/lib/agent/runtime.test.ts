@@ -80,14 +80,24 @@ describe("sources that are not connected", () => {
   };
   it("reads the overview before planning and names what is missing", async () => {
     const { calls, model } = recorder(), read = vi.fn(async () => [metric]);
-    const unavailable = { get_logs: "No log source is connected" };
+    const unavailable = { get_deploy_history: "No deploy history source is connected" };
     const result = await runInvestigation({ input: { raw_context: "", service: alert.service }, alert, initialEvidence: [alertEvidence(alert)], model, adapter: { read, sources: () => ({ overview: ["get_metrics"], unavailable }) } });
     expect(read).toHaveBeenCalledOnce();
     expect(calls.map(c => c.kind)).toEqual(["plan", "diagnosis"]);
     expect(JSON.stringify(calls[0].prompt.evidence)).toContain("error_ratio = 9 %");
-    for (const c of calls) expect(c.prompt.unavailable_tools).toEqual([{ tool: "get_logs", reason: unavailable.get_logs }]);
+    for (const c of calls) expect(c.prompt.unavailable_tools).toEqual([{ tool: "get_deploy_history", reason: unavailable.get_deploy_history }]);
     expect(calls[0].system).toContain("never choose one");
     expect(result.stop_reason).toBe("model_done");
+  });
+  it("skips planning when metrics are the only source, but not when reading them failed", async () => {
+    const unavailable = { get_logs: "none", get_deploy_history: "none", search_runbooks: "none" };
+    const kinds = async (read: () => Promise<typeof metric[]>) => {
+      const { calls, model } = recorder();
+      await runInvestigation({ input: { raw_context: "", service: alert.service }, alert, initialEvidence: [alertEvidence(alert)], model, adapter: { read, sources: () => ({ overview: ["get_metrics"], unavailable }) } });
+      return calls.map(c => c.kind);
+    };
+    expect(await kinds(async () => [metric])).toEqual(["diagnosis"]);
+    expect(await kinds(async () => { throw new Error("timeout"); })).toEqual(["plan", "diagnosis"]);
   });
   it("goes straight to one diagnosis for a pasted incident with nothing connected", async () => {
     const { calls, model } = recorder();

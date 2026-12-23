@@ -205,6 +205,10 @@ describe("telemetry configuration", () => {
   const file = (value: unknown) => { const path = join(dir, "t.json"); writeFileSync(path, JSON.stringify(value)); return path; };
 
   it("stays disabled without a source", () => expect(loadTelemetryConfig({ TELEMETRY_CONFIG: "missing.json" })).toBeNull());
+  it("accepts the vLLM example, which includes a check that generates a token", () => {
+    const loaded = loadTelemetryConfig({ PROMETHEUS_URL: "http://prom.internal", TELEMETRY_CONFIG: "telemetry.vllm.example.json" });
+    expect(loaded?.metrics.map(m => m.name)).toContain("generate_check");
+  });
   it("accepts the published example", () => {
     expect(loadTelemetryConfig({ PROMETHEUS_URL: "http://localhost:9090/", LOKI_URL: "http://localhost:3100", TELEMETRY_CONFIG: "telemetry.config.example.json" })?.prometheus?.url).toBe("http://localhost:9090");
   });

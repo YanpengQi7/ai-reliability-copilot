@@ -88,8 +88,11 @@ export async function runInvestigation(opts: RuntimeOptions): Promise<Investigat
   const unavailable = Object.entries(sources.unavailable).map(([tool, reason]) => ({ tool, reason }));
   const notConnected = unavailable.length ? { unavailable_tools: unavailable } : {};
   if (mode === "agentic") for (const tool of sources.overview) await read(tool, toolInput(tool, "", opts.alert.service));
-  // With nothing left to read, planning would only add delay and cost.
-  if (mode === "agentic" && unavailable.length < READ_TOOLS.length) {
+  // The general metric read already accounts for every configured metric, so
+  // planning only helps when another source, or a retry, could add something.
+  const metricsRead = state.trace.some(s => s.tool === "get_metrics" && s.status === "ok" && !s.reason);
+  const worthPlanning = READ_TOOLS.some(tool => !(tool in sources.unavailable) && !(tool === "get_metrics" && metricsRead));
+  if (mode === "agentic" && worthPlanning) {
     state.stop_reason = "step_cap";
     let stalled = 0;
     for (let step = 0; step < maxSteps; step++) {
