@@ -4,7 +4,7 @@
 
 See [EVAL-V2.md](./EVAL-V2.md) for the runnable protocol, explicit cost budgets, replay and re-scoring commands, dataset review requirements, and release gates. The historical sections below describe v1 evidence. V2 scores all arms with the same blinded judge protocol; grounding checks explicit evidence references and valid derivations rather than literal numeric overlap. No v2 superiority claim has been established.
 
-This project treats prompt engineering as an engineering discipline: every change to the system prompt is scored against a fixed rubric across a fixed scenario suite. "It feels better" doesn't ship; "average rubric overall went from 2.8 → 4.3" does.
+This project treats prompt engineering as an engineering discipline: every change to the system prompt is scored against a fixed rubric across a fixed scenario suite. "It feels better" doesn't ship; a gain larger than the run-to-run noise does. The [published prompt comparison](./docs/prompt-evaluation.md) shows no such gain: all three versions are within noise.
 
 ## Why this matters
 
@@ -13,7 +13,7 @@ Without a rubric and a regression suite, prompt iteration is vibes. You change s
 This pipeline gives us:
 1. A **rubric** with 1/3/5 anchors per dimension so two reviewers (human or LLM) converge on similar scores.
 2. A **regression suite** of 5 representative scenarios so prompt changes are measured across breadth, not a single cherry-picked example.
-3. **LLM-as-judge** for speed + consistency, validated against periodic human review.
+3. **LLM-as-judge** for speed + consistency. It has not been compared with human scores yet.
 
 ## Rubric v1 — 5 dimensions, 1–5 each
 
@@ -56,7 +56,8 @@ See [`src/lib/eval/judge.ts`](./src/lib/eval/judge.ts). The judge:
 # 1. Ensure DeepSeek + Supabase env vars are set in .env.local
 # 2. Seed scenarios
 npm run seed:scenarios
-# 3. Run the batch: 5 scenarios × 2 prompt versions = 10 generations + 10 judgements
+# 3. Run the batch: 5 scenarios × 3 prompt versions × 2 languages × 3 repeats = 90 generations + 90 judgements
+#    EVAL_REPEATS=1 cuts it to 30 + 30
 npm run evals:run
 # 4. View results
 open http://localhost:3000/evals
@@ -64,7 +65,7 @@ open http://localhost:3000/evals
 
 ## Limitations & honesty
 
-- **Judge ≠ ground truth.** The same model family judges the output, so absolute scores carry a same-vendor optimistic bias. Rather than leave this as a hand-waved "~10–20%", it's now *measured* — see the cross-model results below. Periodic human review (random sample of N=20 per release) remains the ground-truth anchor.
+- **Judge ≠ ground truth.** The same model family judges the output, so absolute scores carry a same-vendor optimistic bias. Rather than leave this as a hand-waved "~10–20%", it's now *measured* — see the cross-model results below. No human review has been recorded yet. The plan is a random sample of N=20 per release.
 
 ### Cross-model judge results (measuring same-family bias)
 
@@ -85,7 +86,7 @@ Overall Pearson r = **0.59**; 70% of items agree within ±0.5 on overall.
 - **The self-bias is real but small: +0.24 on a 1–5 scale (~5%).** My pre-registered guess of "10–20%" was an *overestimate* — measuring beats guessing in both directions.
 - **It's concentrated, not uniform.** `safety` has zero bias and 90% exact agreement (both judges converge on whether mitigations are reversible); the gap lives in `actionability` and `completeness` (−0.40 each), where DeepSeek is more generous about "could on-call actually run this" than the independent judge.
 - **The bias is consistent across languages** (en −0.22, zh −0.26), so it's a judge property, not a language artifact.
-- **Takeaway for the pipeline:** absolute scores should be read with a ~0.2–0.4 same-family discount on the soft dimensions; *relative* comparisons (prompt v1 vs v3) are safer because the bias is roughly constant across versions. Cross-judging the soft dimensions, or anchoring them to human review, is the next step.
+- **Takeaway for the pipeline:** absolute scores should be read with a ~0.2–0.4 same-family discount on the soft dimensions; *relative* comparisons (prompt v1 vs v3) are safer only if the bias is the same for every version, which was not measured: this run covers v3 alone. Cross-judging the soft dimensions, or anchoring them to human review, is the next step.
 - **5 scenarios is narrow.** Will expand to 15–20 as the project matures. Real production has long tails.
 - **Repeated generations remain noisy.** Legacy runners already support repeats; v2 retains case/language/repeat identities and clusters uncertainty by incident family.
 - **Rate-limit backend depends on deployment configuration.** Upstash provides shared counters across instances; deployments without its REST credentials use the documented in-memory fallback.
@@ -94,6 +95,6 @@ Overall Pearson r = **0.59**; 70% of items agree within ±0.5 on overall.
 ## Roadmap
 - Human-vs-judge agreement study (target ≥80% agreement on overall ±0.5)
 - ✅ Cross-model judge to measure same-family bias (`npm run evals:crossjudge`)
-- Per-scenario repeats (N=3) with std-dev reporting
+- ✅ Per-scenario repeats (N=3) with std-dev reporting (`npm run evals:run`)
 - Adversarial scenarios (multi-cause incidents, missing data, misleading log lines)
 - Cost-per-quality tracking (overall_score / cents)

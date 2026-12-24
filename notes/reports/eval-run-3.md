@@ -25,7 +25,7 @@ Because v3 is missing one scenario, the headline cross-version comparison uses a
 | v1 − v3 | +0.017 | 0.298 | **inside noise** |
 | v2 − v3 | −0.117 | 0.250 | **inside noise** |
 
-**Every version delta is smaller than its pooled standard deviation.** With per-cell std running 0.2–0.46, the 0.1–0.2 gaps that looked decisive in single-shot runs #1 and #2 are not distinguishable from run-to-run noise.
+**Every version delta is smaller than its pooled standard deviation.** With a pooled std of 0.25–0.30, the 0.1–0.2 gaps that looked decisive in single-shot runs #1 and #2 are not distinguishable from run-to-run noise.
 
 ## Language marginals (balanced, n=36 each)
 
@@ -34,7 +34,7 @@ Because v3 is missing one scenario, the headline cross-version comparison uses a
 | en | 4.639 ± 0.252 |
 | zh | 4.494 ± 0.293 |
 
-Δ = 0.145, pooled std ≈ 0.27 — borderline, BUT zh is lower than en in nearly every individual cell (see per-cell table), so the *direction* is consistent even if the marginal gap is near the noise band. The cross-lingual penalty is more robust than any version effect.
+Δ = 0.145, pooled std ≈ 0.27 — borderline, BUT zh is lower than en in 11 of 14 cell pairs (see per-cell table), so the *direction* is consistent even if the marginal gap is near the noise band. The cross-lingual penalty is more robust than any version effect.
 
 ## Per-cell mean ± std (over 3 repeats)
 
@@ -58,17 +58,17 @@ Consistent with the balanced subset: v2 below v1, gap ~0.13, inside the std.
 ## Findings
 
 ### 1. The headline correction: prompt version is not a measurable lever here (n=3, this rubric, this judge)
-Runs #1 and #2 each produced a clean-looking ranking (v2 lowest, v3 ≈ v1 top). Run #3 with repeats shows **why you can't trust that**: the within-cell std (0.2–0.46) is *larger* than the between-version deltas (0.02–0.13). The single-shot rankings were largely sampling noise dressed up as signal.
+Runs #1 and #2 each produced a clean-looking ranking (v2 lowest, v3 ≈ v1 top). Run #3 with repeats shows **why you can't trust that**: the pooled std (0.25–0.30) is *larger* than the between-version deltas (0.02–0.13). The single-shot rankings were largely sampling noise dressed up as signal.
 
 This is the single most important result in the whole project. It means: **for these 5 scenarios and this 1–5 rubric, all three prompts are statistically equivalent on overall score.** Any claim like "v3 improved quality 4.36 → 4.52" would be overfitting to noise.
 
 ### 2. What DOES survive repeats: two consistent orderings
 - **v2 is the weakest in every measurement** (run1, run2, run3-balanced, run3-full). Each individual delta is in-noise, but the *ordering* reproduces across 3 independent runs — that consistency is itself weak evidence v2's hard constraints cost a little. Enough to say "don't default to v2," not enough to quantify the cost.
-- **zh < en in nearly every cell.** The cross-lingual penalty is the most reproducible effect in the dataset. This is where future prompt work has the clearest signal to chase.
+- **zh < en in 11 of 14 cell pairs.** The cross-lingual penalty is the most reproducible effect in the dataset. This is where future prompt work has the clearest signal to chase.
 
 ### 3. Decision: flip DEFAULT_PROMPT_VERSION off v2 → v3
 The data does **not** support "v3 > v1" (they're tied within noise). But it weakly supports "{v1, v3} ≥ v2", and between v1 and v3:
-- v3·zh ≥ v2·zh in every scenario, and the per-cell zh numbers for v3 are as good as v1's — the Chinese brevity guard is a defensible, no-cost refinement.
+- v3·zh is above v2·zh in 3 of the 4 scenarios both completed (not in `dns-misconfiguration`: 4.40 against 4.60), and v3's zh cells are close to v1's (one higher, one equal, two lower) — the Chinese brevity guard is a defensible, no-cost refinement.
 - v3 is the most maintained prompt (substance directive + the zh guard) and carries no measured penalty vs v1.
 
 So: default moves to **v3**. Framing is honest — "v3, because it's tied with v1 on quality and strictly better-maintained for the bilingual case; NOT because it scored higher (it didn't, within noise)."

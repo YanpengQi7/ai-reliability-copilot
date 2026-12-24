@@ -52,7 +52,7 @@ All server inserts go through `supabaseAdmin()` (service-role key). Browser neve
 | **i18n server/client** | `src/lib/i18n/{server,client,actions}.ts` | `getLocale()`, `useT()`, `setLocaleAction` |
 | **DB read helpers** | `src/lib/db.ts` | Typed `AnalysisRow`, `IncidentRow` |
 | **Supabase schema** | `supabase/schema.sql` | Run in Supabase SQL editor on fresh project |
-| **Eval batch runner** | `scripts/run-evals.ts` | `npm run evals:run` → 5 scenarios × 2 prompts × 2 languages = 20 evals |
+| **Eval batch runner** | `scripts/run-evals.ts` | `npm run evals:run` → 5 scenarios × 3 prompts × 2 languages × 3 repeats = 90 evals |
 | **Scenario seed** | `scripts/seed-scenarios.ts` | `npm run seed:scenarios` (idempotent upsert by slug) |
 | **Methodology** | `EVALUATION.md` | Public-facing eval methodology + limitations |
 
@@ -107,7 +107,7 @@ node -e "require('dotenv').config({path:'.env.local'}); const {createClient}=req
 
 npm run seed:scenarios  # 5 scenarios
 npm run dev             # http://localhost:3000
-npm run evals:run       # 20 evals, ~$0.03 DeepSeek
+npm run evals:run       # 90 evals on DeepSeek; EVAL_REPEATS=1 for 30
 ```
 
 ---

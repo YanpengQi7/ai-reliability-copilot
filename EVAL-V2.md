@@ -105,7 +105,7 @@ The export hides model, mode, prompt version and machine scores, and shows compl
 
 ## Implementation pilot (2026-09-27)
 
-Three local live runs cost an estimated $0.0500655 in total (generation and judging, conservative listed prices). `live-smoke-v2-20260927` exposed thinking-budget exhaustion and unsupported retrieval query syntax. `live-smoke-v2-fixed-20260927` completed all calls but exposed claim-contract validation errors. Both remain preserved. `live-contract-v2-20260927` completed all three arms and checks for one pool-exhaustion case; its public aggregate is exported. This is an integration check on a development case, not an unbiased quality estimate. The gate remains **inconclusive**, labels remain draft, and judge calibration is unreviewed. No claim of improved diagnosis accuracy follows from this pilot.
+Three local live runs cost an estimated $0.0500655 in total (generation and judging, conservative listed prices). `live-smoke-v2-20260927` exposed thinking-budget exhaustion and unsupported retrieval query syntax. `live-smoke-v2-fixed-20260927` completed all calls but exposed claim-contract validation errors. Both remain preserved. `live-contract-v2-20260927` completed all three arms and checks for one pool-exhaustion case. Its public aggregate was exported then; `evals/public/latest.json` now holds the later run `challenge-scoped-20260927`. This is an integration check on a development case, not an unbiased quality estimate. The gate remains **inconclusive**, labels remain draft, and judge calibration is unreviewed. No claim of improved diagnosis accuracy follows from this pilot.
 
 
 ## Integrity and challenge improvements

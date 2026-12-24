@@ -286,7 +286,7 @@ Claude 会自动调：
 npm run evals:run
 ```
 
-会跑 **5 场景 × 2 prompt 版本 × 2 输出语言 = 20 次评估**（约 5 分钟，~$0.04）。
+会跑 **5 场景 × 3 prompt 版本 × 2 输出语言 × 3 次重复 = 90 次评估**。先试跑可以设 `EVAL_REPEATS=1`，只跑 30 次。
 
 输出形如：
 
@@ -371,7 +371,7 @@ Authorization: Bearer <HEALTHCHECK_TOKEN>
 | `npm run kb:ingest` | 灌默认 `./sample-kb/` 的 markdown 到知识库 |
 | `npm run kb:ingest -- ./your-dir` | 灌指定目录 |
 | `npm run kb:ingest -- ./d --kind=runbook` | 强制 kind |
-| `npm run evals:run` | 跑 20 次 cross-lingual eval batch |
+| `npm run evals:run` | 跑 90 次 cross-lingual eval batch（`EVAL_REPEATS=1` 时 30 次） |
 | `npm run backfill:similar` | 给已有但缺 signature / embedding 的事故补字段 |
 
 ---
@@ -435,7 +435,7 @@ A: 三种可能：(1) 知识库还没灌 doc — 跑 `npm run kb:ingest`；(2) �
 A: 命令 / SQL / kubectl 故意保持英文（不然 copy-paste 会坏）。Narrative 部分跟选的输出语言走。这是设计，不是 bug。
 
 **Q: prompt v2 怎么反而比 v1 分低？**
-A: 我们也很意外。结论是：v2 加的硬约束（必须有 rollback、postmortem 必须有 9 个 H2）让模型产出更"清单化"、丢了 completeness 分。**这就是为什么必须有 eval pipeline** —— 不然这个 regression 就 ship 出去了。详细数据在 `/evals` dashboard。
+A: 差距在噪声范围内。每组重复 3 次后，v1 是 4.62 ± 0.33，v2 是 4.48 ± 0.24，差 0.13，小于合并标准差 0.29。v2 在每次评估里都最低，所以不用它做默认，但不能说它明显更差。见 [prompt 评估结果](./docs/prompt-evaluation.md)。
 
 **Q: 想给某段分析加自定义 metadata（比如 ticket ID）？**
 A: 给 `incidents` 表加一列（用 `alter table` 或 MCP 的 `apply_migration`），更新 `src/lib/db.ts` 的 `IncidentRow` 类型，在 save 时存进去，详情页读出来。完整步骤在 [CLAUDE.md](CLAUDE.md) → "Add a new DB column"。
