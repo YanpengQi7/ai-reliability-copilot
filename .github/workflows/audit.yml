@@ -1,0 +1,33 @@
+name: Dependency audit
+
+# Separate from CI, so a newly published advisory does not look like a broken build.
+on:
+  push:
+    branches: [main]
+    paths: [package.json, package-lock.json, .github/workflows/audit.yml]
+  pull_request:
+    branches: [main]
+    paths: [package.json, package-lock.json, .github/workflows/audit.yml]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Fails only for high or critical problems in packages the app runs with.
+      - name: Production dependencies
+        run: npm audit --package-lock-only --omit=dev --audit-level=high
+      # For information: build and test tools never fail this workflow.
+      - name: All dependencies
+        if: always()
+        run: npm audit --package-lock-only || true
