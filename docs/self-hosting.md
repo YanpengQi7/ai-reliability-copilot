@@ -67,7 +67,11 @@ Set `ANALYSIS_MODEL` to `provider:model` in `.env.local` and restart. It covers 
 | `anthropic:claude-sonnet-5-6` | `ANTHROPIC_API_KEY`; use Claude 4.5 or later |
 | `ollama:qwen3:8b` | Ollama running with that model pulled |
 
-**DeepSeek is the only provider with good results so far.** All published results in this repo come from it. For OpenAI and Anthropic, automated tests check the requests this app sends; no real calls have been made yet.
+**DeepSeek is the only hosted provider whose diagnoses and analyses were tested with real calls through this app's own API path.**
+
+- **DeepSeek:** the [simulated-fault results](../notes/reports/live-fault-eval.md) and the [prompt results](./prompt-evaluation.md) come from it.
+- **Claude:** the [vLLM results](../notes/reports/vllm-fault-eval.md) come from Opus 5.6 and Haiku 5.5, called through Claude Code (`claude -p`). Those runs used this app's investigator, prompts and checks, but not its Anthropic API path. The only real Anthropic API calls recorded in this repo are from June 2026, when Sonnet 4.6 [scored 20 analyses as a second judge](../EVALUATION.md#cross-model-judge-results-measuring-same-family-bias).
+- **Not tested:** diagnoses and analyses through this app's own OpenAI or Anthropic API path. Automated tests only check the requests it would send.
 
 **`qwen3:8b` runs, but is too weak for investigations.** We ran the five sample scenarios once each with its thinking on and once with it off (2026-12-22, Apple M5 Pro, 41 to 92 seconds per run). In all ten runs it concluded without getting any tool evidence, and it never confirmed a cause. Six runs returned no diagnosis because the answer failed the evidence checks. Use it to try the app offline, and a larger model for real incidents.
 
@@ -78,7 +82,7 @@ For Ollama:
 - A deployment on Vercel cannot reach Ollama on your computer.
 - An investigation has a limit of 4 minutes, so slow models may need fewer steps.
 
-Some parts do not follow this setting. Image analysis and semantic search always use OpenAI. The scoring page uses DeepSeek when `DEEPSEEK_API_KEY` is set and the analysis model otherwise. The eval scripts always use DeepSeek so that results stay comparable; `npm run agent` follows the setting.
+Some parts do not follow this setting. Image analysis and semantic search always use OpenAI. The scoring page uses DeepSeek when `DEEPSEEK_API_KEY` is set and the analysis model otherwise. The eval scripts ignore it: most always use DeepSeek so that results stay comparable, `evals:v2` takes its model as a flag, and `evals:vllm` uses Claude Code. `npm run agent` follows the setting.
 
 The app shows the cost as unknown when it has no list price for the model.
 
