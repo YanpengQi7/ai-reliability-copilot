@@ -1,18 +1,22 @@
 {
   "name": "sre-copilot-cli",
-  "version": "0.1.0",
-  "description": "Pipe any incident text (Datadog/PagerDuty/Sentry JSON, or free-form notes) to AI Reliability Copilot and read the structured analysis in your terminal.",
+  "version": "0.2.0",
+  "description": "Diagnose a production incident from your terminal: a read-only agent that reads Prometheus and Loki and cites its evidence. Also an MCP server for metrics and logs.",
   "type": "module",
   "bin": {
     "sre": "./bin/sre.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "files": [
     "bin",
+    "dist",
     "README.md"
   ],
+  "scripts": {
+    "prepack": "node build.mjs"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -25,6 +29,9 @@
     "ai",
     "cli",
     "oncall",
-    "postmortem"
+    "postmortem",
+    "prometheus",
+    "loki",
+    "mcp"
   ]
 }
