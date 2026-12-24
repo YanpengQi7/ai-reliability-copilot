@@ -69,11 +69,24 @@ The model can only pick from the metrics you list and supply literal search text
 
 ## Use it from your terminal (CLI)
 
-For on-call who live in the shell. Pipe any alert JSON or free-form note in, read the structured analysis out — no tab-switching, no copy-paste into a web form.
+The `sre` command is not on npm yet. From a clone of this repo:
 
 ```bash
-(cd cli && npm link)           # from a clone of this repo; not published to npm yet
+npm ci && npm run build:cli
+(cd cli && npm link)           # puts `sre` on your PATH; or run `node cli/bin/sre.mjs` instead
+```
 
+**Investigate live telemetry.** This runs the same agent on your computer, without the web app or Supabase. It uses the settings from [Connect live telemetry](#connect-live-telemetry) and your model key:
+
+```bash
+sre investigate --env-file .env.local --service checkout --symptoms "p99 is 8s since 14:02 UTC"
+```
+
+It prints the diagnosis with its evidence, or JSON with `--json`. The exit code tells a diagnosis from a failed run; see the [CLI README](./cli/README.md).
+
+**Analyze pasted text.** This is one model call on a copilot server. It reads no metrics or logs:
+
+```bash
 pbpaste | sre analyze          # macOS — paste a Datadog/PagerDuty alert from clipboard
 sre analyze < alert.json       # pipe a file
 echo "checkout p99 8s" | sre analyze   # free-form
@@ -84,11 +97,21 @@ sre analyze --no-wait          # submit and exit, print URL only
 sre analyze --open             # also open the web view in browser
 ```
 
-Source: [`cli/`](./cli). Zero deps, single-file ESM, Node 20+. By default it uses the public demo, which returns the analysis without saving it; do not send it confidential data. Set `SRE_COPILOT_URL` to use your own server, plus `SRE_COPILOT_SECRET` if it requires one. Your server recognizes Datadog, PagerDuty and Sentry alerts, saves the incident and gives you a link.
+By default `sre analyze` uses the public demo, which returns the analysis without saving it; do not send it confidential data. Set `SRE_COPILOT_URL` to use your own server, plus `SRE_COPILOT_SECRET` if it requires one. Your server recognizes Datadog, PagerDuty and Sentry alerts, saves the incident and gives you a link.
 
 ## Use it from an MCP client
 
-The MCP server exposes incident data, knowledge search, alert parsing, output guidance, and persistence tools. **Your MCP client’s model generates the analysis**; the server does not provide an `analyze_incident` model call. Search may use configured embeddings, and saved results use the configured database, so operating costs depend on your provider and deployment setup.
+There are two MCP servers.
+
+**Metrics and logs, on your computer.** `sre mcp` lets Claude Code or another MCP client read the metrics and logs you configured. Your client's model does the investigation, so no other model key is needed. In the clone, after building the CLI:
+
+```bash
+claude mcp add sre-copilot -- sre mcp --env-file "$PWD/.env.local" --config "$PWD/telemetry.config.json"
+```
+
+The tools are `list_sources`, `get_metrics` and `get_logs`. They accept a service name and literal search text, never PromQL or LogQL. If a model key is set, there is also `investigate`, which runs this repo's agent.
+
+**Incident data, from the web app.** This server exposes incident data, knowledge search, alert parsing, output guidance, and persistence tools. **Your MCP client’s model generates the analysis**; the server does not provide an `analyze_incident` model call. Search may use configured embeddings, and saved results use the configured database, so operating costs depend on your provider and deployment setup.
 
 ```bash
 # Local development after running `npm run dev`

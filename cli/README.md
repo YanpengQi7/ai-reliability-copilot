@@ -1,10 +1,106 @@
 # sre — terminal client for AI Reliability Copilot
 
-Pipe any incident text — Datadog/PagerDuty/Sentry alert JSON, or free-form on-call notes — and read the structured 9-section analysis in your terminal.
+| Command | What it does | Needs |
+|---|---|---|
+| `sre investigate` | Diagnoses one service from your Prometheus and Loki, and prints the evidence | Prometheus or Loki, a model key |
+| `sre mcp` | Gives an MCP client such as Claude Code read-only access to the same metrics and logs | Prometheus or Loki |
+| `sre analyze` | Sends incident text to a copilot server and prints the analysis | nothing for the public demo |
+
+`investigate` and `mcp` run on your computer. They need no web server and no database.
+
+## Install
+
+**This package is not on npm yet.** Until then, use it from a clone, with Node.js 22 or later:
 
 ```bash
-npm link   # run inside cli/ from a clone; not published to npm yet
+git clone https://github.com/YanpengQi7/ai-reliability-copilot.git
+cd ai-reliability-copilot
+npm ci && npm run build:cli
+(cd cli && npm link)     # puts `sre` on your PATH; or run `node cli/bin/sre.mjs` instead
+```
 
+## Settings for `investigate` and `mcp`
+
+1. Write a telemetry config. It lists the queries that may run. Every query must select one service with an exact match on `$service`.
+
+   ```json
+   {
+     "baseline_minutes": 60,
+     "metrics": [
+       {
+         "name": "error_ratio",
+         "description": "5xx errors as a percentage of requests",
+         "unit": "%",
+         "window": "5m",
+         "query": "100 * sum(rate(http_requests_total{service=\"$service\",status=~\"5..\"}[5m])) / sum(rate(http_requests_total{service=\"$service\"}[5m]))"
+       }
+     ],
+     "logs": { "selector": "{service_name=\"$service\"}", "lookback_minutes": 30 }
+   }
+   ```
+
+   There are longer examples for [OpenTelemetry HTTP metrics](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/telemetry.config.example.json) and [vLLM](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/vllm.md).
+
+2. Set these variables, or put them in a file and pass `--env-file <file>`. The commands never load an env file on their own.
+
+   | Variable | Meaning |
+   |---|---|
+   | `PROMETHEUS_URL`, `LOKI_URL` | One of them is required |
+   | `PROMETHEUS_AUTHORIZATION`, `LOKI_AUTHORIZATION` | Full header value, for example `Bearer ...`. Use credentials that can only read |
+   | `TELEMETRY_CONFIG` | Path of the telemetry config. `--config <file>` replaces it |
+   | `ANALYSIS_MODEL` | `provider:model`, for example `anthropic:claude-sonnet-5-6`, `openai:gpt-4.1-mini` or `ollama:qwen3:8b`. Default: `deepseek:deepseek-flash`. See [choose a model](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/self-hosting.md#choose-a-model) |
+   | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` | The key for that model. Not needed for `sre mcp` |
+
+## sre investigate
+
+```bash
+sre investigate --service checkout --symptoms "p99 is 8s since 14:02 UTC"
+pbpaste | sre investigate --service checkout --context -     # include an alert or notes
+sre investigate --service checkout --at 2026-12-01T12:00:00Z # look at a past incident
+sre investigate --service checkout --json | jq .diagnosis
+```
+
+The report cites an evidence ID for each finding, and lists that evidence below. Progress goes to standard error. `--json` prints the full result, in the same shape as `POST /api/investigate`. `sre investigate --help` lists all options.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | A diagnosis was printed. Read its status: it can be tentative |
+| 1 | Wrong arguments or missing settings |
+| 2 | The run failed, or no metrics or logs could be read |
+| 3 | No diagnosis within 4 minutes |
+| 4 | No diagnosis: not enough evidence, or it failed the evidence checks |
+
+## sre mcp
+
+Run this in the clone, after steps 1 and 2 above:
+
+```bash
+claude mcp add sre-copilot -- sre mcp --env-file "$PWD/.env.local" --config "$PWD/telemetry.config.json"
+```
+
+Then ask, for example: "Use sre-copilot to find out why checkout is slow." Your client's own model does the investigation.
+
+| Tool | What it returns |
+|---|---|
+| `list_sources` | The configured metrics, and whether logs are connected |
+| `get_metrics` | Current values of the configured metrics for one service, compared with an earlier baseline |
+| `get_logs` | Recent log lines for one service, grouped by similarity |
+| `investigate` | The same report as `sre investigate`. Listed only when the key for `ANALYSIS_MODEL` is set; it spends that model's tokens |
+
+## What the model can and cannot do
+
+- It can read only the metrics in your config, and search logs for literal text. It cannot send PromQL or LogQL, or choose a URL.
+- There are no write actions. Mitigations are suggestions.
+- Known credential formats are redacted before text reaches a model or your terminal. Other private data is not.
+- Redirects from Prometheus or Loki are refused.
+- Metric values and log excerpts go to your model provider, or to your MCP client's model. Check that this is allowed for your data.
+- The checks confirm that every citation exists and that copied numbers match. They do not prove that the diagnosis is right.
+
+## sre analyze
+
+Pipe any incident text — Datadog/PagerDuty/Sentry alert JSON, or free-form on-call notes — and read the structured 9-section analysis in your terminal. It does not read your metrics or logs.
+
+```bash
 # macOS — paste an alert from clipboard, get analysis in your terminal
 pbpaste | sre analyze
 
@@ -45,13 +141,7 @@ Mitigation plan
 full analysis → https://copilot.example.com/incidents/<uuid>
 ```
 
-## Why a CLI?
-
-Because on-call shouldn't need to switch tabs. You're already in the terminal looking at logs — `pbpaste | sre analyze` is faster than opening a website and pasting into a textarea.
-
-It also means **zero infrastructure approval at $WORK** — no Slack App install, no PagerDuty integration, no SecOps ticket. It's just an HTTPS call from your laptop.
-
-## Flags
+### Flags
 
 | flag | what it does |
 |---|---|
@@ -60,18 +150,18 @@ It also means **zero infrastructure approval at $WORK** — no Slack App install
 | `--no-wait` | submit and exit — print URL only, don't poll (needs your own server) |
 | `--no-save` | print the analysis without saving an incident; always on for the public demo |
 
-## Env
+### Env
 
 | var | default | when to set |
 |---|---|---|
 | `SRE_COPILOT_URL` | `https://ai-reliability-copilot.vercel.app` | self-hosting your own copilot |
 | `SRE_COPILOT_SECRET` | none | server has `WEBHOOK_SECRET` set |
 
-## Exit codes
+### Exit codes
 
 `0` ok · `1` bad input/usage · `2` network/server error · `3` polling timeout (URL printed; analysis may still finish — refresh later)
 
-## What it does under the hood
+### What it does under the hood
 
 With the public demo or `--no-save`, it sends stdin to `/api/analyze` and prints the answer. Otherwise:
 
