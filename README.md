@@ -2,6 +2,8 @@
 
 **Paste a production alert. Get a diagnosis where every factual claim links to its evidence.**
 
+Code checks that the cited records exist and that structured numbers match them, not that the records support the claim.
+
 [![CI](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
@@ -13,7 +15,7 @@ A read-only agent collects metrics, logs, deploys and runbooks. It returns likel
 
 ## Does it find the cause?
 
-**On recorded failures of a real vLLM server** (2026-12-22, Claude Opus 5.6, 11 cases, 3 runs each), the metrics you connect mattered most. This is how often the right cause came first when the engine was stuck but the API still answered:
+**On recorded failures of a real vLLM server** (2026-12-22, Claude Opus 5.6 through Claude Code, 11 cases, 3 runs each), the metrics you connect mattered most. This is how often the right cause came first when the engine was stuck but the API still answered:
 
 | Stuck engine | API metrics only | With a check the engine must answer |
 |---|---:|---:|
@@ -22,7 +24,9 @@ A read-only agent collects metrics, logs, deploys and runbooks. It returns likel
 | No traffic | 0 of 3 | 3 of 3 |
 | Stuck for only 35 seconds | 0 of 3 | 3 of 3 |
 
-The last row was 1 of 3 until this test exposed a bug: the agent dropped metrics when a service had no history. See the [method, all cases and limits](./notes/reports/vllm-fault-eval.md).
+The last row was 1 of 3 until this test exposed a bug: the agent dropped metrics when a service had no history.
+
+**A fixed rule does as well here.** Four lines, written after the cases were known, also get 11 of 11 with the same signals. These cases show which signal to connect, not that a model is needed. See the [method, all cases and limits](./notes/reports/vllm-fault-eval.md).
 
 **On simulated faults**, with DeepSeek: on 2026-12-19 I stored ten simulated faults in real Prometheus and Loki servers and ran each up to three times:
 
@@ -31,7 +35,7 @@ The last row was 1 of 3 until this test exposed a bug: the agent dropped metrics
 | This agent | 24 of 29 | 9.7 s | $0.0082 |
 | One model call with all the evidence | 24 of 30 | 4.0 s | $0.0023 |
 
-**The agent did not beat a single call.** On this small test it was slower and cost more. An agent may help when the evidence is too large for one prompt, but this test does not show that. No run marked a wrong cause as supported. See the [method, failures and limits](./notes/reports/live-fault-eval.md).
+**The agent did not beat a single call.** On this small test it was slower and cost more. An agent may help when the evidence is too large for one prompt, but this test does not show that. No run of either version marked any cause as `supported`, right or wrong. See the [method, failures and limits](./notes/reports/live-fault-eval.md).
 
 ## Quick start
 
@@ -96,9 +100,9 @@ Hosted production and preview deployments require `MCP_AUTH_TOKEN` unless the ow
 ## Known limitations
 
 - **Distributed rate limiting is optional** (`src/lib/rateLimit.ts`) — configure Upstash REST credentials in production; without them the app deliberately falls back to per-instance memory counters and reports the capability as disabled in `/api/healthz`.
-- **Judge ≠ ground truth** — same model family judges the analyzer. I guessed "~10–20% optimistic bias"; then I measured it. `npm run evals:crossjudge` holds each analysis fixed and re-scores it with an independent vendor (Claude Sonnet 4.6). Result over 20 analyses: the same-family judge scores **+0.24 higher on overall** (4.48 vs 4.24, ~5% — the guess was an overestimate), worst on `actionability`/`completeness` (−0.40 each), zero bias on `safety` (90% exact agreement). Pearson r 0.59, 70% within ±0.5. So: the bias is real but ~5%, not 10–20%, and it's concentrated, not uniform. Mitigation remains periodic human review (see [EVALUATION.md](./EVALUATION.md)).
+- **Judge ≠ ground truth** — same model family judges the analyzer. I guessed "~10–20% optimistic bias"; then I measured it. `npm run evals:crossjudge` holds each analysis fixed and re-scores it with an independent vendor (Claude Sonnet 4.6). Result over 20 analyses: the same-family judge scores **+0.24 higher on overall** (4.48 vs 4.24, ~5% — the guess was an overestimate), worst on `actionability`/`completeness` (−0.40 each), zero bias on `safety` (90% exact agreement). Pearson r 0.59, 70% within ±0.5. So: the bias is real but ~5%, not 10–20%, and it's concentrated, not uniform. No human scores have been recorded yet (see [EVALUATION.md](./EVALUATION.md)).
 - **Limited repeats** — the default eval batch uses 3 repeats per cell, but this is still too small for narrow confidence intervals.
-- **Live diagnosis is tested only on simulated faults** — on 10 fault cases read from real Prometheus and Loki servers, the agent ranked the injected cause first in 24 of 29 runs, up from 16 of 29 before two fixes this test led to. A single call with all the evidence did about as well (24 of 30) at about a quarter of the cost. See the [method, failures and limits](./notes/reports/live-fault-eval.md). Deploy history has no live source.
+- **No results from a real incident yet** — live diagnosis is tested on two sets that I made. On 10 simulated fault cases read from real Prometheus and Loki servers, the agent ranked the injected cause first in 24 of 29 runs, up from 16 of 29 before two fixes this test led to. A single call with all the evidence did about as well (24 of 30) at about a quarter of the cost ([method, failures and limits](./notes/reports/live-fault-eval.md)). The other set is 11 cases from 10 recordings of a real vLLM server with a very small model, most of them faults I caused on purpose ([report](./notes/reports/vllm-fault-eval.md)). Deploy history has no live source.
 - **5 scenarios is narrow** — real production has long tails.
 
 ## Documentation

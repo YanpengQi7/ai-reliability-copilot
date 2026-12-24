@@ -14,7 +14,7 @@ Ten fault cases and two healthy controls, up to three repeats each, `deepseek-fl
 
 **The agent loop did not beat a single call.** On this small catalog they found about the same number of causes, while the single call took less than half the time and about a quarter of the cost. A loop may pay off when the evidence is too large for one prompt; this test does not show that.
 
-No run marked a wrong cause as `supported`. Given only the alert, with no telemetry, the model named no cause in any of 9 development faults.
+No run marked a wrong cause as `supported`. That says little about calibration: in the last two rows no run marked any cause as `supported`, right or wrong (68 runs with the controls, counted in the local trial records; the published file does not hold this status). Given only the alert, with no telemetry, the model named no cause in any of 9 development faults.
 
 ## What the test found
 

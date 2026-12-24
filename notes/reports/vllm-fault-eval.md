@@ -39,7 +39,7 @@ First cause correct, out of 3 repeats:
 - **A better query was not enough.** On the first five cases, counting only completion requests fixed the one miss. On the new cases it did not help: it needs traffic, and it needs the fault to be older than the 1 minute window.
 - **The generate check is what separates the cases.** A stuck engine with no traffic and a healthy server with no traffic look the same from the API side.
 - **The adapter was dropping it.** A service with no earlier data has no "steady" metrics, so all nine were written out in full. They did not fit the observation budget, and the last three were dropped, the generate check among them. The investigator was told that records were omitted, but in two of three runs it did not find them. The adapter now shortens records instead of dropping them.
-- **The model did not claim more than it knew.** No answer in any run was marked `supported`, right or wrong. All 19 wrong first causes came with `insufficient_evidence`.
+- **No answer was ever marked `supported`, so this says little about calibration.** Of all 173 published answers, 86 are `tentative`, and each of those has the right first cause. The other 87 are `insufficient_evidence`: 66 have the right first cause and 21 do not (19 here, 2 in the single runs below). No wrong cause was presented as certain, but neither was any right one. A model that never says `supported` gives little evidence that it knows when it is right.
 
 ## Would a fixed rule do as well?
 
@@ -58,7 +58,7 @@ Yes, with the `engine` signals. This rule was scored on the same published evide
 | `engine`, adapter fixed | **11 of 11** | 33 of 33 | 33 of 33 |
 | `engine`, the four single runs in the next section | **11 of 11** | 44 of 44 | 42 of 44 |
 
-A case counts only if the rule is right on every evidence set published for it. The model columns count right first causes, as above.
+A case counts only if the rule is right on every evidence set published for it. The model column counts right first causes, as above.
 
 - **The rule was written after the cases and their answers were known.** Its 11 of 11 is not a blind result. It can only name the four answers these cases have, and it says nothing about other faults.
 - **These cases do not show that a model is needed.** With the `engine` signals the rule matches the best model result.
@@ -80,7 +80,7 @@ No. On 2026-12-23 the same 11 cases ran once each with the `engine` signals:
 | **Now:** plans only if another source is connected (Opus 5.6) | 11 of 11 | 21.5s | 1, or 2 with a correction |
 | The same with Haiku 5.5 | 10 of 11 | 23.0s | 1, or 2 with a correction |
 
-- Before this change, every run also tried logs and deploy history that were not connected, about two failed reads per run.
+- None of these four versions reads sources that are not connected. In the 129 earlier runs above, every run tried logs and 122 tried deploy history, about two failed reads per run.
 - Both misses are the healthy server. One answer listed no cause at all, which is reasonable but counts as a miss here.
 - With one run per case, 10 and 11 are not a real difference.
 - This says nothing about investigations with logs connected. They still plan, and that was not measured.
@@ -93,7 +93,8 @@ Follow [Connect a vLLM server](../../docs/vllm.md). On 2026-12-23 its exact sett
 
 - Eleven cases from ten recordings, each made once. Repeats of one case are not independent, so read this as eleven results.
 - The 35 second case led to the adapter fix, so its 3 of 3 afterwards is not an unseen result.
-- The two API sets were not run again after the fix. Their six signals always fit the budget, so the fix does not change what they show.
+- The two API sets were not run again after the fix, except that the KV cache case ran only then. Their six signals always fit the budget, so the fix does not change what they show.
+- The model was called through Claude Code, not through this app's own Anthropic API path. That path has not been tested with real calls.
 - The labels come from the same model as the diagnosis. No one else has reviewed them.
 - `SIGSTOP` on a Mac is not a real GPU hang. The model served is very small.
 - The `engine` set contains a check made for this fault. The result says the check is worth having and that the investigator uses it, not that the model finds hidden faults.
