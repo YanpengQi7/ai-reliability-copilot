@@ -54,6 +54,7 @@ All server inserts go through `supabaseAdmin()` (service-role key). Browser neve
 | **Supabase schema** | `supabase/schema.sql` | Run in Supabase SQL editor on fresh project |
 | **Eval batch runner** | `scripts/run-evals.ts` | `npm run evals:run` → 5 scenarios × 2 prompts × 2 languages = 20 evals |
 | **Scenario seed** | `scripts/seed-scenarios.ts` | `npm run seed:scenarios` (idempotent upsert by slug) |
+| **CLI and stdio MCP server** | `cli/` | `sre investigate` and `sre mcp` bundle `src/lib/agent` and `src/lib/telemetry` with `npm run build:cli`; `cli/test/package.test.ts` runs the packed package |
 | **Methodology** | `EVALUATION.md` | Public-facing eval methodology + limitations |
 
 ---
@@ -138,6 +139,7 @@ npm run evals:run       # 20 evals, ~$0.03 DeepSeek
 
 > Update this section after each push. Keep to one line per commit. Older history lives in `git log`.
 
+- `feat(cli)` — `sre investigate` runs the agent in-process on live telemetry, and `sre mcp` serves read-only metric and log reads over stdio. One npm package without dependencies, built by [`cli/build.mjs`](./cli/build.mjs); not published yet.
 - `feat(telemetry)` — read-only Prometheus/Loki adapter for `/api/investigate` ([`src/lib/telemetry/`](./src/lib/telemetry)), `npm run telemetry:check` (no model calls), and `npm run evals:live` (simulated faults through real backends). Agent top-1 16/29 → 24/29 after fixing hidden metrics and a redundant label; a single all-evidence call matched it at ~1/4 the cost. The holdout set is now seen: add new cases before claiming further gains. See `notes/reports/live-fault-eval.md`.
 - `chore(repo)` — added a real `LICENSE` file (MIT; GitHub previously detected no license), license/stars badges and a one-paragraph value pitch at the top of the README, refreshed the GitHub description/topics, tagged `v0.1.0`.
 - `refactor(http)` — **one error envelope for all 9 API routes** ([`src/lib/http.ts`](./src/lib/http.ts): `apiError(status,code,message)`, `validationError(zodError)`, `invalidJson()`). Removed two duplicate `jsonError` helpers (analyze/investigate) and ~25 inline `NextResponse.json({error,message,statusCode},{status})` call sites. Fixed a real inconsistency: `/api/webhook/alert` was omitting `statusCode` from its error bodies. Envelope matches the `ErrorResponse` contract in this file (`{error,message,statusCode,nextAction?}`). 5 unit tests; verified live (webhook empty-body now `statusCode:400`, validation joins Zod issues, invalid-JSON uniform).
