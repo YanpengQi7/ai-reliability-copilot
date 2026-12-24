@@ -104,8 +104,11 @@ telemetry in production.
   `Authorization: Bearer <token>` to `/api/investigate`.
 
 The token also gives access to saved incidents and the knowledge base through
-the API, so share it only with people who may see those. Use HTTPS unless the
-server runs on your own computer.
+the API, so share it only with people who may see those.
+
+Other computers need HTTPS to use a production server. Over plain HTTP, the
+pages work only on `localhost`, because the security headers make the browser
+load scripts over HTTPS.
 
 If telemetry was set up but not read, the run still finishes. The response then
 has a `telemetry_skipped` field, and the page and the exported report say so:
