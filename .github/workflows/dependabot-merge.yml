@@ -1,0 +1,48 @@
+name: Merge Dependabot updates
+
+# Merges a minor or patch update once every check on it has passed.
+# Major versions stay open for a person to look at.
+# This runs from main and never checks out the pull request's code.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  statuses: read
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Merge if it is a small update and all checks pass
+        run: |
+          pr=$(gh pr list --head "$BRANCH" --state open --json number,author,headRefOid \
+            --jq '.[] | select(.author.login == "app/dependabot" and .headRefOid == env.SHA) | .number')
+          if [ -z "$pr" ]; then
+            echo "No open Dependabot pull request has this commit"
+            exit 0
+          fi
+
+          types=$(gh api "repos/$GH_REPO/commits/$SHA" --jq .commit.message | grep 'update-type:' || true)
+          if [ -z "$types" ] || grep -qv -e 'semver-minor' -e 'semver-patch' <<< "$types"; then
+            echo "Not only minor and patch updates, so #$pr waits for a person"
+            exit 0
+          fi
+
+          # Also waits for the dependency audit and the preview deployment.
+          gh pr checks "$pr" --watch --fail-fast
+          gh pr merge "$pr" --squash --delete-branch --match-head-commit "$SHA"
