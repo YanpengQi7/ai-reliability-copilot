@@ -52,7 +52,7 @@
     "@types/react-dom": "^19",
     "dotenv": "^18.0.10",
     "esbuild": "^0.28.2",
-    "eslint": "^9",
+    "eslint": "^10",
     "eslint-config-next": "^16.5.3",
     "tailwindcss": "^4",
     "tsx": "^4.23.16",
