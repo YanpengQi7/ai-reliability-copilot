@@ -62,10 +62,11 @@ Custom investigations can read Prometheus metrics and Loki logs:
 2. In `.env.local`, set `TELEMETRY_CONFIG=telemetry.config.json` with `PROMETHEUS_URL`, `LOKI_URL`, or both.
 3. Check the connection without spending model tokens: `npm run telemetry:check -- --service checkout`
 4. Open **Investigate**, choose **Custom incident**, and enter the same service name.
+5. For a production server (`npm run build && npm start`, or a hosted deployment), also set `INCIDENT_ACCESS_TOKEN`, for example to the output of `openssl rand -hex 32`. Enter the same value in **Access token** on the Investigate page. `npm run dev` does not need it.
 
 Running vLLM? [This guide](./docs/vllm.md) has ready-made queries and a check that notices a stuck engine.
 
-The model can only pick from the metrics you list and supply literal search text; it never writes PromQL or LogQL. Each metric is compared with an earlier baseline, similar log lines are grouped, and supported credential patterns are redacted before evidence reaches the model provider. Failed queries and unconnected sources are recorded in the trace. On hosted deployments, only callers with incident-data access can trigger live reads. Metric values and log excerpts are sent to your configured model provider, so confirm that is allowed for your data.
+The model can only pick from the metrics you list and supply literal search text; it never writes PromQL or LogQL. Each metric is compared with an earlier baseline, similar log lines are grouped, and supported credential patterns are redacted before evidence reaches the model provider. Failed queries and unconnected sources are recorded in the trace. Without the right token, a production server does not read telemetry: the run continues without live data, and the result says so. [How access works](./docs/self-hosting.md#access-to-live-telemetry). Metric values and log excerpts are sent to your configured model provider, so confirm that is allowed for your data.
 
 ## Use it from your terminal (CLI)
 

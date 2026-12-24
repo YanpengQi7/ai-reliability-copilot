@@ -52,6 +52,11 @@ function source(env: Record<string, string | undefined>, name: "PROMETHEUS" | "L
   return { url: `${url.origin}${url.pathname.replace(/\/+$/, "")}`, authorization: env[`${name}_AUTHORIZATION`]?.trim() || undefined };
 }
 
+/** Whether a live source is set. Reads no file and cannot throw, so it is safe for callers without access. */
+export function telemetryConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(env.PROMETHEUS_URL?.trim() || env.LOKI_URL?.trim());
+}
+
 /** Returns null when no live source is configured, so existing deployments are unchanged. */
 export function loadTelemetryConfig(env: Record<string, string | undefined> = process.env): TelemetryConfig | null {
   const prometheus = source(env, "PROMETHEUS"), loki = source(env, "LOKI");

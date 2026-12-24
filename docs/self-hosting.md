@@ -92,6 +92,41 @@ Vercel production deployments fail closed for MCP and webhook traffic when
 these tokens are missing. Set `ALLOW_PUBLIC_MACHINE_API=true` only for an
 intentionally public deployment.
 
+### Access to live telemetry
+
+A production server treats live telemetry as private. This covers `npm start`
+on your own machine as well as Vercel. `npm run dev` is open.
+
+Set `INCIDENT_ACCESS_TOKEN` to a long random value and restart. If it is empty,
+the server uses `WEBHOOK_SECRET` instead. If both are empty, nobody can read
+telemetry in production.
+
+- **On the Investigate page:** choose **Custom incident** and enter the token in
+  **Access token**. The page keeps it in memory and forgets it when you reload
+  or leave. It is sent as a request header, never in the URL.
+- **From a script:** send `x-incident-access-token: <token>` or
+  `Authorization: Bearer <token>` to `/api/investigate`.
+
+The token also gives access to saved incidents and the knowledge base through
+the API, so share it only with people who may see those.
+
+Other computers need HTTPS to use a production server. Over plain HTTP, the
+pages work only on `localhost`, because the security headers make the browser
+load scripts over HTTPS.
+
+If telemetry was set up but not read, the run still finishes. The response then
+has a `telemetry_skipped` field, and the page and the exported report say so:
+
+| `telemetry_skipped` | Meaning |
+|---|---|
+| `access_required` | The token was missing or wrong. |
+| `service_required` | No service name was given. |
+
+`ALLOW_PUBLIC_INCIDENT_DATA=true` turns this protection off for everyone who can
+reach the server. Use it only for sample data.
+
+### Client addresses and health checks
+
 Vercel-provided client IP headers are used for rate limiting. Self-hosted
 deployments ignore forwarded IP headers by default; set
 `TRUST_PROXY_HEADERS=true` only when a trusted reverse proxy overwrites

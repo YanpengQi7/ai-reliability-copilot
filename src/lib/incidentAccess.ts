@@ -2,6 +2,7 @@ import "server-only";
 
 import { bearerToken, secureTokenEqual } from "@/lib/serverAuth";
 import { isHostedDeployment } from "@/lib/deployment";
+import { INCIDENT_ACCESS_HEADER } from "@/lib/incidentAccessHeader";
 
 /**
  * Persisted incident data is private by default on hosted deployments.
@@ -15,11 +16,12 @@ function configuredAccessToken(): string | undefined {
   return process.env.INCIDENT_ACCESS_TOKEN || process.env.WEBHOOK_SECRET;
 }
 
-/** Machine clients may access private incident data with a dedicated token. */
+/** A dedicated token gives machine clients and the Investigate page access to private data. */
 export function requestHasIncidentDataAccess(req: Request): boolean {
   if (publicIncidentDataEnabled()) return true;
   const required = configuredAccessToken();
   if (!required) return false;
-  const supplied = bearerToken(req) ?? req.headers.get("x-incident-access-token");
-  return secureTokenEqual(supplied, required);
+  // Check both: an authenticating proxy may add its own bearer token.
+  return secureTokenEqual(bearerToken(req), required)
+    || secureTokenEqual(req.headers.get(INCIDENT_ACCESS_HEADER), required);
 }

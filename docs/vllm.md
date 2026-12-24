@@ -57,6 +57,8 @@ PROMETHEUS_URL=http://localhost:9090
 TELEMETRY_CONFIG=telemetry.config.json
 ```
 
+On a production server, also set `INCIDENT_ACCESS_TOKEN` and enter it on the Investigate page. See [access to live telemetry](./self-hosting.md#access-to-live-telemetry).
+
 Check what the model would see, without calling a model:
 
 ```bash

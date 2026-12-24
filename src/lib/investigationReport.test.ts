@@ -65,6 +65,15 @@ describe("dedicated investigation report", () => {
     expect(markdown).not.toContain("SEV3");
   });
 
+  it("records that live telemetry was not read, and stays silent otherwise", () => {
+    const skipped = { ...result, telemetry_skipped: "access_required" };
+    expect(JSON.parse(buildInvestigationJson(skipped, context)).result.telemetry_skipped).toBe("access_required");
+    expect(buildInvestigationMarkdown(skipped, context)).toContain("**Live telemetry:** Not read: access token missing or wrong");
+    expect(buildInvestigationMarkdown(skipped, context, { locale: "zh" })).toContain("**实时遥测数据:** 未读取：访问令牌缺失或错误");
+    expect(JSON.parse(buildInvestigationJson(result, context)).result).not.toHaveProperty("telemetry_skipped");
+    expect(buildInvestigationMarkdown(result, context)).not.toContain("Live telemetry");
+  });
+
   it("exports a sanitized custom incident identity without exporting its raw context", () => {
     const reportContext = { scenario_slug: "custom", title: "Checkout latency", service: "checkout", requested_language: "en" as const, max_steps_requested: 12 };
     const jsonText = buildInvestigationJson(result, reportContext);
