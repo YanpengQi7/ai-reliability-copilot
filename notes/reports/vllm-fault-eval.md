@@ -1,6 +1,6 @@
 # Can the investigator diagnose a stuck vLLM server?
 
-Yes, if something checks that the engine itself still answers. Signals from the API side alone often point away from the server. The test also found a bug in our own adapter, which hid that check from the model.
+Yes, if something checks that the engine itself still answers. Signals from the API side alone often point away from the server. With that check connected, a fixed rule of four lines gets every case right too, so these cases do not show that a model is needed. The test also found a bug in our own adapter, which hid that check from the model.
 
 ## Setup
 
@@ -40,6 +40,34 @@ First cause correct, out of 3 repeats:
 - **The generate check is what separates the cases.** A stuck engine with no traffic and a healthy server with no traffic look the same from the API side.
 - **The adapter was dropping it.** A service with no earlier data has no "steady" metrics, so all nine were written out in full. They did not fit the observation budget, and the last three were dropped, the generate check among them. The investigator was told that records were omitted, but in two of three runs it did not find them. The adapter now shortens records instead of dropping them.
 - **The model did not claim more than it knew.** No answer in any run was marked `supported`, right or wrong. All 19 wrong first causes came with `insufficient_evidence`.
+
+## Would a fixed rule do as well?
+
+Yes, with the `engine` signals. This rule was scored on the same published evidence, without any model call. The first line that matches decides:
+
+1. `metrics_endpoint_up` is 0: `server_down`
+2. `generate_check` is 0: `engine_stuck`
+3. `requests_waiting` is above 0: `overload`
+4. anything else: `no_fault`
+
+| Signal set | Cases the rule gets right | Rule, per answer's evidence | Model, same evidence |
+| --- | --- | --- | --- |
+| `api-only` | 7 of 11 | 21 of 33 | 23 of 33 |
+| `api-by-path` | 7 of 11 | 21 of 33 | 26 of 33 |
+| `engine` | 9 of 10 | 28 of 30 | 28 of 30 |
+| `engine`, adapter fixed | **11 of 11** | 33 of 33 | 33 of 33 |
+| `engine`, the four single runs in the next section | **11 of 11** | 44 of 44 | 42 of 44 |
+
+A case counts only if the rule is right on every evidence set published for it. The model columns count right first causes, as above.
+
+- **The rule was written after the cases and their answers were known.** Its 11 of 11 is not a blind result. It can only name the four answers these cases have, and it says nothing about other faults.
+- **These cases do not show that a model is needed.** With the `engine` signals the rule matches the best model result.
+- **The finding that stands is which signal separates the faults.** The rule finds a stuck engine only through `generate_check`. Without that signal it misses all four stuck cases, which is the whole difference between 7 and 11.
+- **With the API signals the model was right more often than this rule.** The rule has no line for a stuck engine there, and no rule was written for those signals. So this does not show that a model is needed there either.
+- **The overload line is crude.** Any waiting request counts. No case has a healthy server with a short queue, so that mistake would not show here.
+- Before the adapter fix, the rule and the model got the 35 second case right in the same single run. It is the one where a second metric read brought the check back.
+
+Reproduce with `npm run evals:vllm-rule`. It reads only the published file.
 
 ## Does planning help here?
 
