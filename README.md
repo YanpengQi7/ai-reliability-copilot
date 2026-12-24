@@ -111,6 +111,7 @@ Hosted production and preview deployments require `MCP_AUTH_TOKEN` unless the ow
 - [Self-hosting](./docs/self-hosting.md): architecture, database and security settings
 - [Evaluation v2](./EVAL-V2.md), [methodology](./EVALUATION.md) and [prompt results](./docs/prompt-evaluation.md)
 - [Usage guide (中文)](./USAGE.md)
+- [Claude Code skill](./skills/README.md): investigate with your own MCP tools, without this app
 - [Contributing](./CONTRIBUTING.md) and [security](./SECURITY.md)
 
 Related: [outage-proof](https://github.com/YanpengQi7/outage-proof) breaks your Node.js app's dependencies on purpose and shows what goes down with them.
