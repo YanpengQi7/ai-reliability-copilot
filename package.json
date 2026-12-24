@@ -29,7 +29,7 @@
     "kb:ingest": "tsx scripts/ingest-kb.ts"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.89",
+    "@ai-sdk/anthropic": "^4.0.123",
     "@ai-sdk/deepseek": "^2.0.42",
     "@ai-sdk/openai": "^3.0.77",
     "@ai-sdk/react": "^3.0.216",
