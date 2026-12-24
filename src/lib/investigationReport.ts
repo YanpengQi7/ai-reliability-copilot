@@ -1,5 +1,6 @@
 import { buildInvestigationEvidenceIndex } from "./investigationEvidence";
 import { redactSensitiveValue } from "./requestSafety";
+import { TELEMETRY_SKIP_REASONS } from "./agent/types";
 import type { Locale } from "./i18n/messages";
 
 export type InvestigationReportContext = {
@@ -63,6 +64,7 @@ function evidenceSource(source: string, kind: string, includeRaw: boolean): stri
 
 const LABELS = {
   en: {
+    telemetry: "Live telemetry", telemetrySkipped: { access_required: "Not read: access token missing or wrong", service_required: "Not read: no service name given" },
     title: "Investigation evidence report", unknown: "Not recorded", none: "None recorded", unknownSeverity: "Unknown severity",
     complete: "Run completed", incomplete: "Investigation incomplete", unknownCompletion: "Completion not recorded",
     scenario: "Scenario", incidentTitle: "Incident title", requestedSteps: "Requested maximum investigation steps", requestedLanguage: "Requested output language", language: "Result language", generated: "Report generated",
@@ -87,6 +89,7 @@ const LABELS = {
     statuses: { supported: "Supported", tentative: "Tentative", insufficient_evidence: "Insufficient evidence" },
   },
   zh: {
+    telemetry: "实时遥测数据", telemetrySkipped: { access_required: "未读取：访问令牌缺失或错误", service_required: "未读取：未填写服务名" },
     title: "故障排查证据报告", unknown: "未记录", none: "未记录任何内容", unknownSeverity: "严重等级未知",
     complete: "排查运行已结束", incomplete: "排查未完成", unknownCompletion: "未记录完成状态",
     scenario: "场景", incidentTitle: "故障标题", requestedSteps: "请求的最大调查步骤数", requestedLanguage: "请求的输出语言", language: "结果语言", generated: "报告生成时间",
@@ -120,6 +123,7 @@ function reportData(result: unknown, context: InvestigationReportContext, option
   const severity = (value: unknown) => choice(value, ["SEV1", "SEV2", "SEV3"] as const);
   const language = (value: unknown) => choice(value, ["en", "zh"] as const);
   const labels = LABELS[options.locale ?? "en"];
+  const telemetrySkipped = choice(source.telemetry_skipped, TELEMETRY_SKIP_REASONS);
   const payload = {
     schema_version: 1,
     report_type: "investigation_evidence_report",
@@ -141,6 +145,7 @@ function reportData(result: unknown, context: InvestigationReportContext, option
       validation: choice(source.validation, ["passed", "corrected", "withheld"] as const),
       stop_reason: choice(source.stop_reason, ["single_pass", "model_done", "step_cap", "no_progress", "budget_cap"] as const),
       steps: count(source.steps),
+      ...(telemetrySkipped ? { telemetry_skipped: telemetrySkipped } : {}),
       usage: { model_calls: count(usage.model_calls), tokens_in: count(usage.tokens_in), tokens_out: count(usage.tokens_out), cost_usd: finite(usage.cost_usd) },
       analysis: {
         summary: text(rawAnalysis.summary), severity: severity(rawAnalysis.severity), severity_reasoning: text(rawAnalysis.severity_reasoning),
@@ -210,6 +215,7 @@ export function buildInvestigationMarkdown(result: unknown, context: Investigati
     for (const [i, item] of items.entries()) { lines.push(`${"#".repeat(depth)} ${i + 1}. ${oneLine(item.action || l.unknown)}`, ""); field(l.risk, item.risk); field(l.rollback, item.rollback); }
   };
   field(l.completion, r.completed === false ? l.incomplete : r.completed === true ? l.complete : l.unknownCompletion);
+  if (r.telemetry_skipped) field(l.telemetry, l.telemetrySkipped[r.telemetry_skipped]);
   field(l.stop, r.stop_reason); field(l.conclusion, d.conclusion_status ? l.statuses[d.conclusion_status] : null); field(l.severity, d.severity ?? l.unknownSeverity);
   for (const [label, item] of [[l.scenario, report.context.scenario_slug], [l.incidentTitle, report.context.title], [l.service, report.context.service], [l.requestedSteps, report.context.max_steps_requested], [l.requestedLanguage, report.context.requested_language], [l.language, r.language], [l.generated, report.context.generated_at], [l.engine, r.engine_version]] as const) field(label, typeof item === "string" ? oneLine(item) : item);
   field(l.privacy, report.privacy.raw_evidence_included ? l.included : l.omitted);

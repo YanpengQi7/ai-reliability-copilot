@@ -2,9 +2,10 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { modelConfigProblem } from "@/lib/ai";
 import { investigate } from "@/lib/agent/investigate";
+import type { TelemetrySkipReason } from "@/lib/agent/types";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
 import { requestHasIncidentDataAccess } from "@/lib/incidentAccess";
-import { loadTelemetryConfig, TelemetryConfigError } from "@/lib/telemetry/config";
+import { loadTelemetryConfig, telemetryConfigured, TelemetryConfigError } from "@/lib/telemetry/config";
 import { LiveTelemetryAdapter } from "@/lib/telemetry/liveAdapter";
 import { apiError } from "@/lib/http";
 import { INPUT_LIMITS, readJsonBody, redactSensitiveValue } from "@/lib/requestSafety";
@@ -63,7 +64,11 @@ export async function POST(req: NextRequest) {
     const allowInternalKb = requestHasIncidentDataAccess(req);
     // Live telemetry is private data: only authorized callers investigating a
     // named service may read it. Sample scenarios always use their fixtures.
-    const telemetry = allowInternalKb && !input.scenario_slug && input.service?.trim() ? loadTelemetryConfig() : null;
+    // The result says why a configured source was not read, and nothing more about it.
+    const live = !input.scenario_slug && telemetryConfigured();
+    const skipped: TelemetrySkipReason | undefined = !live ? undefined
+      : !allowInternalKb ? "access_required" : !input.service?.trim() ? "service_required" : undefined;
+    const telemetry = live && !skipped ? loadTelemetryConfig() : null;
     const alertAt = new Date().toISOString();
     const result = await investigate({
       alertAt,
@@ -80,7 +85,8 @@ export async function POST(req: NextRequest) {
       abortSignal: deadline.signal,
       allowInternalKb,
     });
-    return ctx.response(Response.json(result), {
+    return ctx.response(Response.json(skipped ? { ...result, telemetry_skipped: skipped } : result), {
+      ...(skipped ? { telemetry_skipped: skipped } : {}),
       steps: result.steps,
       completed: result.completed,
       validation: result.validation,

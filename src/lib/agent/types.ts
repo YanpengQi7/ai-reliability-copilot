@@ -59,4 +59,9 @@ export type InvestigationResult = {
   stop_reason: "single_pass" | "model_done" | "step_cap" | "no_progress" | "budget_cap";
   language: OutputLanguage;
   evidence?: EvidenceItem[];
+  // Set by /api/investigate when the server has live telemetry but this run did not read it.
+  telemetry_skipped?: TelemetrySkipReason;
 };
+
+export const TELEMETRY_SKIP_REASONS = ["access_required", "service_required"] as const;
+export type TelemetrySkipReason = (typeof TELEMETRY_SKIP_REASONS)[number];

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { publicIncidentDataEnabled, requestHasIncidentDataAccess } from "./incidentAccess";
+import { incidentAccessHeaders } from "./incidentAccessHeader";
 
 const original = {
   vercelEnv: process.env.VERCEL_ENV,
@@ -54,6 +55,18 @@ describe("persisted incident access", () => {
     expect(requestHasIncidentDataAccess(authorized)).toBe(true);
     expect(requestHasIncidentDataAccess(unauthorized)).toBe(false);
     expect(publicIncidentDataEnabled()).toBe(false);
+  });
+
+  it("accepts the page's token header next to a proxy's own bearer token", () => {
+    process.env.VERCEL_ENV = "production";
+    delete process.env.ALLOW_PUBLIC_INCIDENT_DATA;
+    process.env.INCIDENT_ACCESS_TOKEN = "private-test-token";
+    const request = (token: string) => new Request("https://example.com/api/investigate", {
+      headers: { authorization: "Bearer proxy-session", ...incidentAccessHeaders(token) },
+    });
+    expect(requestHasIncidentDataAccess(request("private-test-token"))).toBe(true);
+    expect(requestHasIncidentDataAccess(request("wrong-token"))).toBe(false);
+    expect(requestHasIncidentDataAccess(request(""))).toBe(false);
   });
 
   it("falls back to the webhook secret for existing CLI installations", () => {

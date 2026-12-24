@@ -206,6 +206,21 @@ export const MESSAGES: Messages = {
   "detail.judging": { en: "Judging...", zh: "评分中..." },
   "detail.scored": { en: "Scored", zh: "得分" },
 
+  // Investigate: live telemetry access
+  "telemetry.accessToken": { en: "Access token (optional)", zh: "访问令牌（可选）" },
+  "telemetry.accessTokenHelp": {
+    en: "Needed only when your server reads live telemetry in production. Enter its INCIDENT_ACCESS_TOKEN. This page forgets it when you reload or leave.",
+    zh: "仅当你的服务器在生产模式下读取实时遥测数据时需要。请输入服务器的 INCIDENT_ACCESS_TOKEN。刷新或离开本页后即清除。",
+  },
+  "telemetry.skipped.access_required": {
+    en: "Live telemetry was not read, so this result contains no live metrics or logs. The server has it set up, but the access token was missing or wrong. Enter the server's INCIDENT_ACCESS_TOKEN above and run again.",
+    zh: "未读取实时遥测数据，本次结果不包含实时指标或日志。服务器已配置遥测，但访问令牌缺失或错误。请在上方输入服务器的 INCIDENT_ACCESS_TOKEN，然后重新运行。",
+  },
+  "telemetry.skipped.service_required": {
+    en: "Live telemetry was not read, so this result contains no live metrics or logs. No service name was given. Enter the service name above and run again.",
+    zh: "未读取实时遥测数据，本次结果不包含实时指标或日志。你没有填写服务名。请在上方填写服务名，然后重新运行。",
+  },
+
   // Scenarios
   "scenarios.title": { en: "Scenario library", zh: "场景库" },
   "scenarios.subtitle": {

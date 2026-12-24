@@ -13,6 +13,7 @@ import type { Diagnosis } from "@/lib/agent/diagnosis";
 import type { InvestigationAnalysis } from "@/lib/agent/presentation";
 import type { InvestigationResult, TraceStep } from "@/lib/agent/types";
 import { readApiError } from "@/lib/http";
+import { incidentAccessHeaders } from "@/lib/incidentAccessHeader";
 import { formatCost } from "@/lib/cost";
 import { useLocale } from "@/lib/i18n/client";
 import { t, type Locale } from "@/lib/i18n/messages";
@@ -225,6 +226,8 @@ export default function InvestigatePage() {
   const [slug, setSlug] = useState(SCENARIO_OPTIONS[0].slug);
   const [mode, setMode] = useState<"scenario" | "custom">("scenario");
   const [customInput, setCustomInput] = useState<IncidentInput>({ title: "", service: "", symptoms: "", raw_context: "", prompt_version: "v3", output_language: "en" });
+  // Kept in memory only, and apart from the incident so it cannot reach the request body or a report.
+  const [accessToken, setAccessToken] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [lang, setLang] = useState<"en" | "zh">("en");
   const [maxSteps, setMaxSteps] = useState(8);
@@ -311,7 +314,7 @@ export default function InvestigatePage() {
     try {
       const res = await fetch("/api/investigate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(mode === "custom" ? incidentAccessHeaders(accessToken) : {}) },
         body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
@@ -403,6 +406,9 @@ export default function InvestigatePage() {
             if (composed.ok) setCustomInput(current => ({ ...current, raw_context: composed.text }));
           }} />
           <IncidentCredentialReview value={customInput} onChange={setCustomInput} disabled={loading} />
+          <label className="flex flex-col gap-1 text-sm text-neutral-300">{t(locale, "telemetry.accessToken")}<span className="text-xs text-neutral-500">{t(locale, "telemetry.accessTokenHelp")}</span>
+            <input type="password" autoComplete="off" value={accessToken} disabled={loading} onChange={(e) => setAccessToken(e.target.value)} className="rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-neutral-100 disabled:opacity-50" />
+          </label>
         </section>}
 
         {loading && (
@@ -424,6 +430,7 @@ export default function InvestigatePage() {
             {snapshot.recordedAt && <p role="status" className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-4 text-sm text-sky-200"><b>{labels.recorded} · {snapshot.recordedAt.slice(0, 10)}</b><br />{labels.recordedNote}</p>}
             <p className="text-sm text-neutral-400">{labels.snapshot}: {snapshot.context.scenario_slug === "custom" ? `${labels.customReport}${snapshot.context.title ? ` · ${snapshot.context.title}` : ""}${snapshot.context.service ? ` (${snapshot.context.service})` : ""}` : SCENARIO_OPTIONS.find(option => option.slug === snapshot.context.scenario_slug)?.label[locale] ?? snapshot.context.scenario_slug} · {labels.requested}: {snapshot.context.requested_language} · {labels.depth}: {snapshot.context.max_steps_requested}</p>
             {previousSnapshot && previousSnapshot.runId !== snapshot.runId && <InvestigationComparison key={`${previousSnapshot.runId}-${snapshot.runId}`} previous={previousSnapshot.result} current={snapshot.result} previousContext={previousSnapshot.context} currentContext={snapshot.context} locale={locale} />}
+            {result.telemetry_skipped && <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">{t(locale, `telemetry.skipped.${result.telemetry_skipped}`)}</p>}
             <div className="flex flex-wrap gap-x-6 gap-y-1 rounded-xl border border-neutral-800 bg-neutral-900/40 px-4 py-3 text-xs text-neutral-400">
               <span>{labels.stopReason}: <b className="text-neutral-200">{result.stop_reason}</b></span>
               <span>{labels.steps}: <b className="text-neutral-200">{result.steps}</b></span>
