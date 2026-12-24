@@ -49,6 +49,8 @@ jobs:
 
       # Pure-function unit tests (control gate, alert parsers, cost, secret scan,
       # rubric). Deterministic and offline — no API keys, no DB, no LLM calls.
+      # Also builds and packs the CLI, installs it in an empty folder and runs it
+      # against local stand-ins (cli/test/package.test.ts).
       - name: Unit tests
         run: npm test
 
