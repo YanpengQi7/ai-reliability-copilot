@@ -110,7 +110,7 @@ By default `sre analyze` uses the public demo, which returns the analysis withou
 
 There are two MCP servers.
 
-**Metrics and logs, on your computer.** `sre mcp` lets Claude Code or another MCP client read the metrics and logs you configured. Your client's model does the investigation, so no other model key is needed. In the clone, after building the CLI:
+**Metrics and logs, on your computer.** `sre mcp` lets Claude Code or another MCP client read the metrics and logs you configured. Your client's model does the investigation, so no other model key is needed. [Install the CLI](#use-it-from-your-terminal-cli), then run this in the folder with your [two settings files](./cli/README.md#settings-for-investigate-and-mcp):
 
 ```bash
 claude mcp add sre-copilot -- sre mcp --env-file "$PWD/.env.local" --config "$PWD/telemetry.config.json"

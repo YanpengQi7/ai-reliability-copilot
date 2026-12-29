@@ -1,6 +1,6 @@
 // Runs the commands from the packed and installed npm package, not from the source.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -45,6 +45,10 @@ describe("installed package", () => {
   it("runs under its package name, as `npx sre-copilot-cli` does", () => {
     const out = execFileSync("npx", ["--offline", "--no", "--", "sre-copilot-cli", "--help"], { cwd: join(dir, "app"), env: cleanEnv() as NodeJS.ProcessEnv, encoding: "utf8", stdio: "pipe" });
     expect(out).toContain("sre investigate");
+  });
+  it("prints the version of the package", async () => {
+    const { version } = JSON.parse(readFileSync("cli/package.json", "utf8"));
+    expect(await sre(["--version"])).toEqual({ code: 0, out: `${version}\n`, err: "" });
   });
   it("explains its commands, and refuses unknown ones", async () => {
     expect(await sre(["--help"])).toMatchObject({ code: 0, out: expect.stringMatching(/sre investigate[\s\S]*sre mcp[\s\S]*sre analyze/) });
