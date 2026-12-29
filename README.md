@@ -15,7 +15,7 @@ A read-only agent collects metrics, logs, deploys and runbooks. It returns likel
 
 ## Does it find the cause?
 
-**On recorded failures of a real vLLM server** (2026-12-22, Claude Opus 5.6 through Claude Code, 11 cases, 3 runs each), the metrics you connect mattered most. This is how often the right cause came first when the engine was stuck but the API still answered:
+**On [recorded failures of a real vLLM server](https://github.com/YanpengQi7/inference-outage-lab)** (2026-12-22, Claude Opus 5.6 through Claude Code, 11 cases, 3 runs each), the metrics you connect mattered most. This is how often the right cause came first when the engine was stuck but the API still answered:
 
 | Stuck engine | API metrics only | With a check the engine must answer |
 |---|---:|---:|
@@ -144,7 +144,10 @@ Hosted production and preview deployments require `MCP_AUTH_TOKEN` unless the ow
 - [Claude Code skill](./skills/README.md): investigate with your own MCP tools, without this app
 - [Contributing](./CONTRIBUTING.md) and [security](./SECURITY.md)
 
-Related: [outage-proof](https://github.com/YanpengQi7/outage-proof) breaks your Node.js app's dependencies on purpose and shows what goes down with them.
+## Related
+
+- [inference-outage-lab](https://github.com/YanpengQi7/inference-outage-lab) breaks real vLLM servers and records what clients and metrics show. The stuck-engine cases above come from it.
+- [outage-proof](https://github.com/YanpengQi7/outage-proof) breaks your Node.js app's dependencies on purpose and shows what goes down with them.
 
 ## License
 
