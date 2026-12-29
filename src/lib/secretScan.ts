@@ -34,14 +34,21 @@ function looksLikeHighEntropyAssignment(match: string): boolean {
 }
 
 const PATTERNS: SecretPattern[] = [
-  { name: "AWS Access Key",       re: /\bAKIA[0-9A-Z]{16}\b/g },
-  { name: "AWS Secret Key",       re: /\b[A-Za-z0-9/+=]{40}\b(?=.*aws|.*secret|.*amazonaws)/gi },
-  { name: "OpenAI API key",       re: /\bsk-[A-Za-z0-9]{20,}\b/g },
+  { name: "AWS Access Key",       re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  // The usual form, with the name before the value: aws_secret_access_key = …, "SecretAccessKey": "…"
+  { name: "AWS Secret Key",       re: /(?:aws[_-]?)?secret[_-]?(?:access[_-]?)?key[\\"']{0,2}\s*[:=]\s*[\\"']{0,2}[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])/gi },
+  // A bare 40-character value with a hint after it. The boundaries and the short
+  // lookahead keep this linear: a pasted base64 blob used to take seconds.
+  { name: "AWS Secret Key",       re: /(?<![A-Za-z0-9/+])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])(?=.{0,200}(?:aws|secret))/gi },
+  { name: "OpenAI API key",       re: /\bsk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,}\b)/g },
   { name: "DeepSeek API key",     re: /\bsk-[a-f0-9]{32}\b/g },
   { name: "Anthropic API key",    re: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g },
   { name: "Stripe Secret",        re: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}\b/g },
-  { name: "Slack token",          re: /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g },
-  { name: "GitHub token",         re: /\bghp_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
+  { name: "Slack token",          re: /\b(?:xox[abprs]|xapp)-[A-Za-z0-9-]{10,}\b/g },
+  { name: "Slack webhook URL",    re: /\bhttps:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/_-]{20,}/g },
+  { name: "GitHub token",         re: /\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
+  { name: "npm token",            re: /\bnpm_[A-Za-z0-9]{36}\b/g },
+  { name: "Hugging Face token",   re: /\bhf_[A-Za-z0-9]{34,}\b/g },
   { name: "JWT / service token",  re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g },
   { name: "Supabase sb_secret",   re: /\bsb_secret_[A-Za-z0-9_-]{20,}\b/g },
   { name: "Google API key",       re: /\bAIza[A-Za-z0-9_-]{35}\b/g },
