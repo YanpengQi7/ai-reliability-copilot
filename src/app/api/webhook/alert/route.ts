@@ -154,27 +154,6 @@ export async function POST(req: Request) {
       const { tokens_in, tokens_out } = normalizeUsage(usage);
       const cost_usd = calcCost(modelName(spec), tokens_in, tokens_out);
 
-      // Also compute signature + embedding now that we have the LLM summary
-      const signature = buildSignature({
-        title: parsed.title,
-        service: parsed.service,
-        symptoms: parsed.symptoms,
-        summary: object.summary,
-        severity: object.severity,
-      });
-      const embedding = await embed(signature, deadline.signal);
-      const signatureDeadline = createDatabaseDeadline();
-      const { error: signatureError } = await sb.from("incidents").update({
-        signature,
-        embedding: embeddingForDatabase(embedding),
-      }).eq("id", inc.id).abortSignal(signatureDeadline.signal);
-      if (signatureError) {
-        ctx.log("warn", "webhook_signature_update_failed", {
-          error: safeErrorDetail(signatureError),
-          incident_id: inc.id,
-        });
-      }
-
       const analysisDeadline = createDatabaseDeadline();
       const { data: anaRow, error: e2 } = await sb.from("analyses").insert(
         buildAnalysisRecord({
@@ -195,16 +174,39 @@ export async function POST(req: Request) {
         });
         throw analysisError;
       }
-      try {
+      // The analysis is readable from here on. Search data and the audit trail
+      // are best-effort, and must not delay it or turn it into a failure.
+      const recordAudit = async () => {
         const auditDeadline = createDatabaseDeadline();
         await recordRetrievedChunks(anaRow.id, retrieved.chunks, { abortSignal: auditDeadline.signal });
-      } catch (auditError) {
-        ctx.log("warn", "webhook_kb_audit_write_failed", {
+      };
+      const recordSignature = async () => {
+        const signature = buildSignature({
+          title: parsed.title,
+          service: parsed.service,
+          symptoms: parsed.symptoms,
+          summary: object.summary,
+          severity: object.severity,
+        });
+        const embedding = await embed(signature, deadline.signal);
+        const signatureDeadline = createDatabaseDeadline();
+        const { error: signatureError } = await sb.from("incidents").update({
+          signature,
+          embedding: embeddingForDatabase(embedding),
+        }).eq("id", inc.id).abortSignal(signatureDeadline.signal);
+        if (signatureError) throw signatureError;
+      };
+      await Promise.all([
+        recordAudit().catch((auditError) => ctx.log("warn", "webhook_kb_audit_write_failed", {
           error: safeErrorDetail(auditError),
           analysis_id: anaRow.id,
           incident_id: inc.id,
-        });
-      }
+        })),
+        recordSignature().catch((signatureError) => ctx.log("warn", "webhook_signature_update_failed", {
+          error: safeErrorDetail(signatureError),
+          incident_id: inc.id,
+        })),
+      ]);
       ctx.log("info", "webhook_analysis_completed", {
         incident_id: inc.id,
         analysis_id: anaRow.id,
@@ -228,7 +230,7 @@ export async function POST(req: Request) {
           prompt_version: DEFAULT_PROMPT_VERSION,
           output_language: "en",
           summary: `Background analysis failed. ${classifyProviderFailure(err)?.message ?? ""} Request ID: ${ctx.requestId}`.replace("  ", " "),
-          severity: "SEV3",
+          severity: null, // unknown: a failed analysis must not look like a minor incident
           root_causes: [],
           investigation_checklist: [],
           mitigation_plan: [],

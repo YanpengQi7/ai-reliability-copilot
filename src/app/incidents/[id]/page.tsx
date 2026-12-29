@@ -11,9 +11,10 @@ import { ResponseWorkspace } from "@/components/ResponseWorkspace";
 import { Nav } from "@/components/Nav";
 import { getLocale } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/messages";
-import { findSimilarIncidents } from "@/lib/similar";
+import { findSimilarIncidents, type SimilarResult } from "@/lib/similar";
 import { buildSignature } from "@/lib/embeddings";
 import { supabaseAdmin } from "@/lib/supabase";
+import { safeErrorDetail } from "@/lib/observability";
 import { publicIncidentDataEnabled } from "@/lib/incidentAccess";
 import { createDatabaseQuerySignal } from "@/lib/databaseDeadline";
 import { resolveAnalysisSelection } from "@/lib/analysisSelection";
@@ -21,6 +22,8 @@ import { normalizeAnalysisContent } from "@/lib/analysisReview";
 import { savedResponseWorkspaceId } from "@/lib/responseWorkspaceIdentity";
 
 export const dynamic = "force-dynamic";
+
+const SIMILAR_SEARCH_TIMEOUT_MS = 4_000;
 
 export default async function IncidentDetail({ params, searchParams }: {
   params: Promise<{ id: string }>;
@@ -41,7 +44,7 @@ export default async function IncidentDetail({ params, searchParams }: {
   const { selected, baseline, invalidSelection } = resolveAnalysisSelection(analyses, await searchParams);
   const workspaceId = selected ? savedResponseWorkspaceId(incident.id, selected) : null;
 
-  // Similar incidents — best-effort, never blocks page render
+  // Similar incidents — best-effort: a slow or failed search must not take the page down
   const similarQuery = buildSignature({
     title: incident.title,
     service: incident.service,
@@ -49,21 +52,27 @@ export default async function IncidentDetail({ params, searchParams }: {
     summary: latest?.summary,
     severity: latest?.severity,
   });
-  const similar = await findSimilarIncidents(similarQuery, { excludeId: incident.id, limit: 5, abortSignal: databaseSignal });
+  const similarSearch: Promise<SimilarResult> = findSimilarIncidents(similarQuery, {
+    excludeId: incident.id,
+    limit: 5,
+    abortSignal: createDatabaseQuerySignal(SIMILAR_SEARCH_TIMEOUT_MS),
+  }).catch((error) => {
+    console.warn("[incident] similar search failed:", safeErrorDetail(error));
+    return { mode: "none", hits: [] };
+  });
 
   // Bind the evidence audit to the displayed analysis, including historical runs.
   type UsedChunk = { chunk_id: string; similarity: number; rank: number; kb_chunks: { text: string; kb_documents: { title: string | null; source_path: string; kind: string } } };
-  let usedChunks: UsedChunk[] = [];
-  if (selected) {
-    const sb = supabaseAdmin();
-    const { data } = await sb
+  const loadUsedChunks = async (analysisId: string) => {
+    const { data } = await supabaseAdmin()
       .from("analysis_kb_chunks")
       .select("chunk_id, similarity, rank, kb_chunks(text, kb_documents(title, source_path, kind))")
-      .eq("analysis_id", selected.id)
+      .eq("analysis_id", analysisId)
       .order("rank")
       .abortSignal(databaseSignal);
-    usedChunks = (data ?? []) as unknown as UsedChunk[];
-  }
+    return (data ?? []) as unknown as UsedChunk[];
+  };
+  const [similar, usedChunks] = await Promise.all([similarSearch, selected ? loadUsedChunks(selected.id) : []]);
 
   return (
     <Shell>

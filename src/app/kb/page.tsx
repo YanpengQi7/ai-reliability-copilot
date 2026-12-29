@@ -25,11 +25,13 @@ export default async function KbPage() {
 
   const sb = supabaseAdmin();
   const databaseSignal = createDatabaseQuerySignal();
-  const { data: docs, error: docsError } = await sb.from("kb_documents").select("id, source_path, kind, title, updated_at").order("updated_at", { ascending: false }).abortSignal(databaseSignal);
+  const [{ data: docs, error: docsError }, { count: chunkCount, error: chunkError }, { count: embeddedCount, error: embeddedError }] = await Promise.all([
+    sb.from("kb_documents").select("id, source_path, kind, title, updated_at").order("updated_at", { ascending: false }).abortSignal(databaseSignal),
+    sb.from("kb_chunks").select("*", { count: "exact", head: true }).abortSignal(databaseSignal),
+    sb.from("kb_chunks").select("*", { count: "exact", head: true }).not("embedding", "is", null).abortSignal(databaseSignal),
+  ]);
   if (docsError) throw docsError;
-  const { count: chunkCount, error: chunkError } = await sb.from("kb_chunks").select("*", { count: "exact", head: true }).abortSignal(databaseSignal);
   if (chunkError) throw chunkError;
-  const { count: embeddedCount, error: embeddedError } = await sb.from("kb_chunks").select("*", { count: "exact", head: true }).not("embedding", "is", null).abortSignal(databaseSignal);
   if (embeddedError) throw embeddedError;
 
   const documents = (docs ?? []) as DocRow[];
