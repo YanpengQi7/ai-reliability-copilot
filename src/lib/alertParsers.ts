@@ -22,6 +22,15 @@ type Parser = {
   parse: (j: unknown) => ParsedAlert;
 };
 
+/** Alert times arrive as epoch milliseconds, epoch seconds or text. Never throws: a bad date must not lose the alert. */
+function alertTime(value: unknown): string {
+  const text = String(value).trim();
+  const epoch = Number(text);
+  // 1e11 is the year 5138 in seconds and 1973 in milliseconds, so it separates the two.
+  const date = new Date(Number.isFinite(epoch) ? (Math.abs(epoch) >= 1e11 ? epoch : epoch * 1000) : text);
+  return Number.isNaN(date.getTime()) ? text : date.toISOString();
+}
+
 // ─────────────────────────── Datadog ───────────────────────────
 // Datadog webhook event shape (real fields, simplified):
 //   { event_type, alert_id, alert_metric, alert_query, alert_status, alert_title,
@@ -35,9 +44,12 @@ const datadog: Parser = {
   },
   parse(j) {
     const o = j as Record<string, unknown>;
-    const tags = Array.isArray(o.tags) ? (o.tags as string[]) : typeof o.tags === "string" ? (o.tags as string).split(",") : [];
-    const serviceTag = tags.find((t) => /^service:/i.test(t))?.split(":")[1];
-    const envTag = tags.find((t) => /^env:/i.test(t))?.split(":")[1];
+    // Datadog's $TAGS is separated by ", ", so the tags need trimming.
+    const tags = (Array.isArray(o.tags) ? o.tags : typeof o.tags === "string" ? o.tags.split(",") : [])
+      .map((t) => String(t).trim()).filter(Boolean);
+    const tagValue = (name: string) => tags.find((t) => t.toLowerCase().startsWith(`${name}:`))?.slice(name.length + 1).trim() || undefined;
+    const serviceTag = tagValue("service");
+    const envTag = tagValue("env");
 
     const lines: string[] = [];
     if (o.alert_status) lines.push(`Status: ${o.alert_status}${o.alert_transition ? ` (${o.alert_transition})` : ""}`);
@@ -47,7 +59,7 @@ const datadog: Parser = {
     if (o.host) lines.push(`Host: ${o.host}`);
     if (envTag) lines.push(`Env: ${envTag}`);
     if (tags.length) lines.push(`Tags: ${tags.join(", ")}`);
-    if (o.date) lines.push(`When: ${new Date(Number(o.date) * 1000 || String(o.date)).toISOString?.() ?? String(o.date)}`);
+    if (o.date) lines.push(`When: ${alertTime(o.date)}`);
     if (o.link) lines.push(`Link: ${o.link}`);
     if (o.body) lines.push(`\n${String(o.body).trim()}`);
     if (o.snapshot) lines.push(`Snapshot: ${o.snapshot}`);
@@ -122,6 +134,9 @@ const pagerduty: Parser = {
 //   { action, data: { issue: { id, title, culprit, level, project: { slug, name },
 //     metadata: { type, value, filename }, count, userCount, firstSeen,
 //     lastSeen, permalink, environment, ...} }, installation, actor }
+// Alert rules send the event instead of the issue:
+//   { action: "triggered", data: { event: { title, level, culprit, metadata,
+//     datetime, environment, release, url, web_url, project: <number> }, triggered_rule } }
 const sentry: Parser = {
   source: "sentry",
   detect(j) {
@@ -136,26 +151,33 @@ const sentry: Parser = {
     const o = j as Record<string, unknown>;
     const data = (o.data as Record<string, unknown> | undefined) ?? o;
     const issue = (data.issue as Record<string, unknown> | undefined) ?? (o.issue as Record<string, unknown> | undefined) ?? {};
-    const event = (data.event as Record<string, unknown> | undefined) ?? undefined;
+    const event = (data.event as Record<string, unknown> | undefined) ?? {};
 
-    const title = (issue.title as string | undefined) ?? (event?.title as string | undefined);
+    const title = (issue.title as string | undefined) ?? (event.title as string | undefined);
     const project = issue.project as Record<string, unknown> | undefined;
-    const projectName = (project?.slug || project?.name) as string | undefined;
-    const meta = (issue.metadata as Record<string, unknown> | undefined) ?? {};
-    const lvl = issue.level as string | undefined;
-    const env = (issue.environment || event?.environment) as string | undefined;
+    // An event only has a numeric project ID; its API URL carries the slug.
+    const projectFromUrl = /\/projects\/[^/]+\/([^/]+)\//.exec(String(event.url ?? ""))?.[1];
+    const projectName = (project?.slug || project?.name || projectFromUrl) as string | undefined;
+    const meta = ((issue.metadata ?? event.metadata) as Record<string, unknown> | undefined) ?? {};
+    const lvl = (issue.level || event.level) as string | undefined;
+    const env = (issue.environment || event.environment) as string | undefined;
+    const culprit = issue.culprit || event.culprit;
+    const link = issue.permalink || event.web_url;
 
     const lines: string[] = [];
     if (lvl) lines.push(`Level: ${lvl}`);
     if (env) lines.push(`Env: ${env}`);
     if (projectName) lines.push(`Sentry project: ${projectName}`);
-    if (issue.culprit) lines.push(`Culprit: ${issue.culprit}`);
+    if (data.triggered_rule) lines.push(`Alert rule: ${data.triggered_rule}`);
+    if (culprit) lines.push(`Culprit: ${culprit}`);
     if (issue.count) lines.push(`Occurrences: ${issue.count}${issue.userCount ? ` (${issue.userCount} users)` : ""}`);
     if (issue.firstSeen) lines.push(`First seen: ${issue.firstSeen}`);
     if (issue.lastSeen) lines.push(`Last seen: ${issue.lastSeen}`);
+    if (event.datetime) lines.push(`Event time: ${alertTime(event.datetime)}`);
+    if (event.release) lines.push(`Release: ${event.release}`);
     if (meta.type || meta.value) lines.push(`Error: ${meta.type ?? ""}${meta.type && meta.value ? " — " : ""}${meta.value ?? ""}`);
     if (meta.filename) lines.push(`Filename: ${meta.filename}`);
-    if (issue.permalink) lines.push(`Link: ${issue.permalink}`);
+    if (link) lines.push(`Link: ${link}`);
 
     return {
       source: "sentry",

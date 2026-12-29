@@ -43,6 +43,27 @@ describe("tryParseAlert — Datadog", () => {
   });
 });
 
+describe("tryParseAlert — Datadog webhook variables", () => {
+  const when = (date: unknown) => tryParseAlert(JSON.stringify({ alert_id: "1", date }))?.raw_context;
+
+  it("reads $DATE as epoch milliseconds, and still accepts seconds and ISO dates", () => {
+    expect(when("1406662672000")).toBe("When: 2014-07-29T19:37:52.000Z");
+    expect(when(1406662672000)).toBe("When: 2014-07-29T19:37:52.000Z");
+    expect(when(1406662672)).toBe("When: 2014-07-29T19:37:52.000Z");
+    expect(when("2026-01-02T03:04:05Z")).toBe("When: 2026-01-02T03:04:05.000Z");
+  });
+
+  it("keeps the alert when its date cannot be read", () => {
+    expect(when("soon")).toBe("When: soon");
+  });
+
+  it("finds tags separated by a comma and a space, and keeps colons in their values", () => {
+    const parsed = tryParseAlert(JSON.stringify({ alert_id: "1", tags: "monitor, service:registry:5000, env:prod" }));
+    expect(parsed?.service).toBe("registry:5000");
+    expect(parsed?.raw_context).toMatch(/Env: prod/);
+  });
+});
+
 describe("tryParseAlert — PagerDuty", () => {
   it("unwraps webhook v3 messages[] and reads the incident", () => {
     const payload = JSON.stringify({
@@ -98,5 +119,38 @@ describe("tryParseAlert — Sentry", () => {
     expect(parsed?.title).toMatch(/TypeError/);
     expect(parsed?.raw_context).toMatch(/Occurrences: 412/);
     expect(parsed?.raw_context).toMatch(/Level: error/);
+  });
+
+  it("reads the event of an issue-alert webhook, which has no issue object", () => {
+    const parsed = tryParseAlert(JSON.stringify({
+      action: "triggered",
+      data: {
+        event: {
+          title: "ReferenceError: heck is not defined",
+          level: "error",
+          culprit: "checkout in processPayment",
+          datetime: "2026-01-02T03:04:05.123Z",
+          environment: "production",
+          release: "v2.41",
+          project: 1,
+          url: "https://sentry.io/api/0/projects/acme/web-frontend/events/e1/",
+          web_url: "https://sentry.io/organizations/acme/issues/1/events/e1/",
+          metadata: { type: "ReferenceError", value: "heck is not defined" },
+        },
+        triggered_rule: "Checkout errors",
+      },
+    }));
+    expect(parsed?.service).toBe("web-frontend");
+    expect(parsed?.raw_context.split("\n")).toEqual([
+      "Level: error",
+      "Env: production",
+      "Sentry project: web-frontend",
+      "Alert rule: Checkout errors",
+      "Culprit: checkout in processPayment",
+      "Event time: 2026-01-02T03:04:05.123Z",
+      "Release: v2.41",
+      "Error: ReferenceError — heck is not defined",
+      "Link: https://sentry.io/organizations/acme/issues/1/events/e1/",
+    ]);
   });
 });
