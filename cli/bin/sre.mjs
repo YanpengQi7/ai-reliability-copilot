@@ -5,6 +5,8 @@
 //   sre investigate   run the investigator here on live telemetry   (dist/agent.mjs)
 //   sre mcp           serve read-only telemetry to an MCP client    (dist/agent.mjs)
 
+import { readFileSync } from "node:fs";
+
 const [cmd, ...args] = process.argv.slice(2);
 
 if (cmd === "analyze") {
@@ -16,6 +18,8 @@ if (cmd === "analyze") {
     process.exit(1);
   });
   process.exitCode = await agent.run(cmd, args);
+} else if (cmd === "--version" || cmd === "-v") {
+  console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
 } else {
   const asked = cmd === "--help" || cmd === "-h" || cmd === "help";
   if (cmd && !asked) console.error(`unknown command: ${cmd}`);
@@ -34,6 +38,7 @@ Commands:
   sre analyze       send incident text to a copilot server
 
 \`sre investigate --help\` and \`sre mcp --help\` list their options.
+\`sre --version\` prints the version.
 
 sre analyze:
   pbpaste | sre analyze              paste from clipboard (macOS)
