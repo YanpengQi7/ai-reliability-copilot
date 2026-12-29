@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useState, type Ref } from "react";
-import type { Decision, Diagnosis } from "@/lib/agent/diagnosis";
+import type { Decision, Diagnosis, DroppedCitation } from "@/lib/agent/diagnosis";
 import type { EvidenceItem } from "@/lib/agent/evidence";
 import type { TraceStep } from "@/lib/agent/types";
 import { DEFAULT_EVIDENCE_FILTER, EVIDENCE_KINDS, buildInvestigationEvidenceIndex, filterInvestigationEvidence, type EvidenceFilter } from "@/lib/investigationEvidence";
@@ -13,7 +13,7 @@ const LABELS = {
   en: {
     decisions: "Investigation decisions", decisionHint: "Review the planner’s reasons and cited evidence. Hypotheses still need verification.",
     stopped: "Planner stopped gathering evidence", check: "Check:", noReason: "No reason recorded.", query: "Query:", result: "Read result:", noDecisions: "No planner decisions recorded.",
-    supports: "Supporting citations:", contradicts: "Contradicting citations:", needed: "Needed:", noneCited: "None cited", inspectReference: "Inspect evidence", unavailable: "unavailable", ambiguous: "ambiguous ID",
+    supports: "Supporting citations:", contradicts: "Contradicting citations:", needed: "Needed:", dropped: "Ignored citations (no such evidence was read):", noneCited: "None cited", inspectReference: "Inspect evidence", unavailable: "unavailable", ambiguous: "ambiguous ID",
     unresolved: "Unresolved evidence", noMissing: "No missing evidence stated in the diagnosis.", nextChecks: "Root cause hypotheses and next checks", nextCheck: "Next check:",
     evidence: "Evidence workspace", sourceHint: "Source metadata is supplied by the evidence adapter. User and alert reports are unverified context.",
     search: "Search evidence", searchPlaceholder: "ID, source, service, text, or measurement", searchHint: "Literal text search, ignoring case. Filters stay in this page and do not change exported reports.",
@@ -30,7 +30,7 @@ const LABELS = {
   zh: {
     decisions: "调查决策", decisionHint: "检查规划器的理由及其引用的证据。根因假设仍需验证。",
     stopped: "规划器已停止收集证据", check: "检查：", noReason: "未记录理由。", query: "查询：", result: "读取结果：", noDecisions: "未记录规划器决策。",
-    supports: "支持该假设的引用：", contradicts: "反驳该假设的引用：", needed: "所需信息：", noneCited: "无引用", inspectReference: "查看证据", unavailable: "不可用", ambiguous: "ID 存在歧义",
+    supports: "支持该假设的引用：", contradicts: "反驳该假设的引用：", needed: "所需信息：", dropped: "已忽略的引用（当时没有读到这条证据）：", noneCited: "无引用", inspectReference: "查看证据", unavailable: "不可用", ambiguous: "ID 存在歧义",
     unresolved: "待补充的证据", noMissing: "诊断中未说明缺失的证据。", nextChecks: "根因假设与下一步检查", nextCheck: "下一步检查：",
     evidence: "证据工作区", sourceHint: "来源元数据由证据适配器提供。用户与告警报告属于未独立验证的上下文。",
     search: "搜索证据", searchPlaceholder: "ID、来源、服务、文本或测量值", searchHint: "搜索输入的原文，不区分大小写。筛选仅作用于本页，不会改变导出的报告。",
@@ -49,8 +49,8 @@ const LABELS = {
 const INPUT_CLASS = "min-w-0 w-full rounded-md border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-200 focus-visible:outline-2 focus-visible:outline-indigo-400";
 const BUTTON_CLASS = "rounded-md border border-neutral-700 px-3 py-2 text-xs text-neutral-300 hover:border-neutral-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400";
 
-export function InvestigationReview({ decisions, evidence, trace, diagnosis, ref }: {
-  decisions: Decision[]; evidence: EvidenceItem[]; trace: TraceStep[]; diagnosis: Diagnosis; ref?: Ref<InvestigationReviewHandle>;
+export function InvestigationReview({ decisions, droppedCitations = [], evidence, trace, diagnosis, ref }: {
+  decisions: Decision[]; droppedCitations?: DroppedCitation[]; evidence: EvidenceItem[]; trace: TraceStep[]; diagnosis: Diagnosis; ref?: Ref<InvestigationReviewHandle>;
 }) {
   const locale = useLocale();
   const labels = LABELS[locale];
@@ -113,6 +113,7 @@ export function InvestigationReview({ decisions, evidence, trace, diagnosis, ref
         <ol className="space-y-3">
           {decisions.map((decision, decisionIndex) => {
             const read = decision.done ? null : trace[decisionIndex];
+            const dropped = droppedCitations.filter((item) => item.decision === decisionIndex + 1).flatMap((item) => item.evidence_ids);
             return <li key={decisionIndex} className="min-w-0 rounded-lg border border-neutral-800 p-3">
               <h3 className="break-words text-sm font-medium text-neutral-200">{decisionIndex + 1}. {decision.done ? labels.stopped : `${labels.check} ${decision.tool}`}</h3>
               <p className="mt-1 whitespace-pre-wrap break-words text-sm text-neutral-400">{decision.reason || labels.noReason}</p>
@@ -126,6 +127,7 @@ export function InvestigationReview({ decisions, evidence, trace, diagnosis, ref
                   {hypothesis.missing && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-amber-300">{labels.needed} {hypothesis.missing}</p>}
                 </li>)}
               </ul>
+              {dropped.length > 0 && <p className="mt-3 break-all text-xs text-amber-300">{labels.dropped} <span className="font-mono">{dropped.join(", ")}</span></p>}
             </li>;
           })}
         </ol>

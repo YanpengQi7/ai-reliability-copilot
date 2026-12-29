@@ -73,6 +73,26 @@ describe("evaluation artifact integrity", () => {
     expect(prompts.at(-1)).not.toHaveProperty("hypotheses");
   });
 
+  it("scores a trial after a planner citation was dropped, and counts the drop", async () => {
+    const { t, j } = success();
+    const model: EvalModel = { async call(schema, _system, prompt) {
+      if (Object.is(schema, DiagnosisSchema)) return schema.parse(t.diagnosis);
+      return schema.parse({ hypotheses: [{ hypothesis: "Pool exhaustion", supporting_ids: ["invented", "alert-context"], refuting_ids: [], missing: "" }], done: JSON.parse(prompt).history.length > 0, tool: "get_metrics", query: "", reason: "Inspect" });
+    } };
+    const trial = plannedTrials(manifest, cases).find(plan => plan.mode === "agentic")!;
+    await generateTrial(trial, cases[0], manifest, model, () => {});
+    trial.status = "succeeded";
+    expect(TrialSchema.parse(trial).dropped_citations).toEqual([{ decision: 1, evidence_ids: ["invented"] }, { decision: 2, evidence_ids: ["invented"] }]);
+    const report = buildReport(manifest, cases, [trial], [{ ...j, trial_id: trial.id, trial_hash: hash(trial) }]);
+    expect(report.modes.agentic).toMatchObject({ assessed: 1, decision_history_errors: 0, dropped_planner_citations: 2, trials_with_dropped_citations: 1 });
+    expect(report.modes.workflow).toMatchObject({ dropped_planner_citations: 0, trials_with_dropped_citations: 0 });
+    expect(reportMarkdown(report)).toContain("Dropped planner citations");
+    // The diagnosis itself is judged by the same rules as before.
+    const uncited = { ...trial, diagnosis: { ...trial.diagnosis!, claims: [{ id: "c1", text: "Invented", kind: "observed" as const, evidence_ids: ["invented"] }] } };
+    const rejected = buildReport(manifest, cases, [uncited], [{ ...j, trial_id: uncited.id, trial_hash: hash(uncited) }]);
+    expect(rejected.modes.agentic).toMatchObject({ succeeded: 0, diagnosis_integrity_failures: 1 });
+  });
+
   it("restores missing trials to the denominator instead of inflating success", () => {
     const { t, j } = success();
     const r = buildReport(manifest, cases, [t], [j]);
@@ -187,7 +207,7 @@ describe("evaluation artifact integrity", () => {
     const legacy = buildReport({ ...m, engine_version: "experimental-eval-v2" }, reviewed, trials, judgments.map(j => ({ ...j, verdict: { ...j.verdict!, root_cause_acceptable: true } })));
     expect(legacy.gate).toBe("inconclusive");
     expect(legacy.gate_reasons).toContain("legacy_experimental_engine");
-    for (const engine_version of ["shared-investigator-v1", "shared-investigator-v2"] as const) {
+    for (const engine_version of ["shared-investigator-v1", "shared-investigator-v2", "shared-investigator-v3"] as const) {
       const previousShared = buildReport({ ...m, engine_version }, reviewed, trials, judgments.map(j => ({ ...j, verdict: { ...j.verdict!, root_cause_acceptable: true } })));
       expect(previousShared.gate).toBe("inconclusive");
       expect(previousShared.gate_reasons).toContain("legacy_experimental_engine");

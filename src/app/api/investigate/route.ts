@@ -90,6 +90,7 @@ export async function POST(req: NextRequest) {
       steps: result.steps,
       completed: result.completed,
       validation: result.validation,
+      dropped_citations: result.dropped_citations?.length ?? 0,
       model_calls: result.usage.model_calls,
     });
   } catch (err) {

@@ -2,7 +2,7 @@
 
 The v2 harness measures supported diagnoses, appropriate uncertainty, severity, and prohibited actions. Its full-context, fixed-workflow and adaptive-investigator arms use the same generation model, frozen evidence pool, diagnosis schema and blinded judge protocol. The full-context arm sees all time-visible evidence; it is a reference baseline, not a claim of equal retrieval cost. Optional `alert` mode sees the alert alone.
 
-This is a separate protocol from the legacy five-scenario reports. New runs use `shared-investigator-v3`: the same planner, diagnosis schema, prompts, read dispatcher and stopping policy as the web investigator. Older `experimental-eval-v2`, `shared-investigator-v1` and `shared-investigator-v2` runs remain readable historical artifacts and cannot qualify the current product for release.
+This is a separate protocol from the legacy five-scenario reports. New runs use `shared-investigator-v4`: the same planner, diagnosis schema, prompts, read dispatcher and stopping policy as the web investigator. Older `experimental-eval-v2` and `shared-investigator-v1` to `v3` runs remain readable historical artifacts and cannot qualify the current product for release.
 
 ## Offline verification
 
@@ -206,6 +206,14 @@ Reports audit completed agentic decision histories against retrieval order. A de
 
 Metrics distinguish `audited_decision_trials`, `decision_history_errors` and `missing_decision_histories`. Historical runs without decision artifacts are reported as unavailable; the report does not manufacture a history. This is a structural audit of recorded reference timing and control flow, not a semantic assessment of whether a check was useful or an independent authentication of telemetry.
 
+## Dropping planner citations to unread evidence
+
+A planner decision may cite an evidence ID that was never read. Before `shared-investigator-v4` this ended the investigation with an error, and an evaluation trial counted as failed. Now the runtime removes that ID from the hypothesis, records it in `dropped_citations` with the number of the decision, and goes on. The removed ID is not passed to the next planner call or to the diagnosis as support. A hypothesis that loses its only citation stays, with no support.
+
+The checks on the final diagnosis are unchanged: a claim or cause that cites unknown evidence is still corrected or withheld, and still fails an evaluation trial.
+
+This changes agentic scores in one direction. A trial that used to fail on such a citation can now succeed, but only if its final diagnosis passes every check and the judge. Trials without such a citation run exactly as before. Reports count `dropped_planner_citations` and `trials_with_dropped_citations`, so compare them before crediting an improvement over a v3 run to the model.
+
 ## Withholding invalid diagnoses
 
 The shared runtime validates final diagnoses before returning a production response (introduced in `shared-investigator-v2`, retained by later versions). The same deterministic checks cover claim references, structured measurement attribution and explicit arithmetic, cause references, required citations for supported conclusions, and null severity when the response declares insufficient evidence. Tentative uncited hypotheses remain allowed. Evaluations make no repair call: a rejected first answer counts as a failure, so correction cannot hide it or change spending.
@@ -236,7 +244,7 @@ Mock comparisons are marked `mock_plumbing`; draft labels or missing judge calib
 
 ## Enforcing evidence ingestion contracts
 
-`shared-investigator-v3` checks evidence content hashes and the investigation's fixed timestamp cutoff in the shared runtime. Both `observed_at` and `available_at` must be at or before `alert.at`; equality is allowed, and fractional-second precision is preserved beyond JavaScript milliseconds. Initial and full-context snapshots are validated before any model call. Adapter batches are validated before records enter planner or diagnosis prompts, including records that would otherwise be omitted by the observation budget. Adapters must provide a point-in-time snapshot for that cutoff; an evolving live investigation needs a new snapshot with a later cutoff.
+Since `shared-investigator-v3`, the shared runtime checks evidence content hashes and the investigation's fixed timestamp cutoff. Both `observed_at` and `available_at` must be at or before `alert.at`; equality is allowed, and fractional-second precision is preserved beyond JavaScript milliseconds. Initial and full-context snapshots are validated before any model call. Adapter batches are validated before records enter planner or diagnosis prompts, including records that would otherwise be omitted by the observation budget. Adapters must provide a point-in-time snapshot for that cutoff; an evolving live investigation needs a new snapshot with a later cutoff.
 
 Evidence creation normalizes the schema's property order, including structured measurements, and excludes unknown fields before hashing. Changed observations need new IDs and fresh hashes. Conflicting IDs, incorrect hashes, future timestamps, reserved IDs, wrong service/kind and malformed adapter records reject the whole batch. Rejected batches do not change the observation registry or leak their contents into tool observations. The registered initial observations also participate in identity checks.
 

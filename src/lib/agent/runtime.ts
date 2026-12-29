@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DecisionSchema, DiagnosisSchema, type Decision, type Diagnosis } from "./diagnosis";
+import { DecisionSchema, DiagnosisSchema, type Decision, type Diagnosis, type DroppedCitation } from "./diagnosis";
 import { DIAGNOSIS_PROMPT, PLANNER_PROMPT, REPAIR_PROMPT, UNAVAILABLE_PROMPT } from "./diagnosisPrompt";
 import { assertEvidenceAt, conclusionEvidence, formatEvidence, mergeEvidence, type EvidenceItem } from "./evidence";
 import { dispatchTool, type DispatchContext, type TelemetryAdapter } from "./tools";
@@ -7,12 +7,12 @@ import { Scratchpad } from "./state";
 import { AnswerFormatError, checkDiagnosis, DiagnosisValidationError } from "./diagnosisValidation";
 import type { InvestigationInput, TraceStep } from "./types";
 
-export const INVESTIGATION_ENGINE_VERSION = "shared-investigator-v3";
+export const INVESTIGATION_ENGINE_VERSION = "shared-investigator-v4";
 export interface InvestigationModel {
   call<T>(schema: z.ZodType<T>, system: string, prompt: string, purpose: "generation"): Promise<T>;
 }
 export type InvestigationState = {
-  evidence: EvidenceItem[]; trace: TraceStep[]; decisions: Decision[]; steps: number;
+  evidence: EvidenceItem[]; trace: TraceStep[]; decisions: Decision[]; dropped_citations: DroppedCitation[]; steps: number;
   stop_reason: "single_pass" | "model_done" | "step_cap" | "no_progress";
 };
 export type RuntimeOptions = {
@@ -51,12 +51,20 @@ function readableSources(opts: RuntimeOptions): { overview: string[]; unavailabl
   return { overview: [], unavailable };
 }
 
+/** Removes citations to evidence that was never read, so they cannot pass as support later in the run. */
+export function dropUnseenCitations(plan: Decision, evidence: EvidenceItem[]): { plan: Decision; dropped: string[] } {
+  const seen = new Set(evidence.map(e => e.id)), dropped = new Set<string>();
+  const keep = (ids: string[]) => ids.filter(id => seen.has(id) || !dropped.add(id));
+  const hypotheses = plan.hypotheses.map(h => ({ ...h, supporting_ids: keep(h.supporting_ids), refuting_ids: keep(h.refuting_ids) }));
+  return { plan: { ...plan, hypotheses }, dropped: [...dropped] };
+}
+
 /** Production and replay use exactly this planner, read policy and diagnosis call. */
 export async function runInvestigation(opts: RuntimeOptions): Promise<InvestigationState & { diagnosis: Diagnosis; corrected: boolean }> {
   const maxSteps = opts.maxSteps ?? 8;
   if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 12) throw new Error("maxSteps must be an integer from 1 to 12");
   const mode = opts.mode ?? "agentic", language = opts.language ?? "en";
-  const state: InvestigationState = { evidence: mergeEvidence(opts.initialEvidence), trace: [], decisions: [], steps: 0, stop_reason: "single_pass" };
+  const state: InvestigationState = { evidence: mergeEvidence(opts.initialEvidence), trace: [], decisions: [], dropped_citations: [], steps: 0, stop_reason: "single_pass" };
   assertEvidenceAt(state.evidence, opts.alert.at);
   const context: DispatchContext = { ctx: opts.input, callCounts: {}, adapter: opts.adapter, allowInternalKb: opts.allowInternalKb, abortSignal: opts.abortSignal, evidenceAt: opts.alert.at, evidenceRegistry: state.evidence };
   const scratch = new Scratchpad();
@@ -98,13 +106,14 @@ export async function runInvestigation(opts: RuntimeOptions): Promise<Investigat
     for (let step = 0; step < maxSteps; step++) {
       opts.abortSignal?.throwIfAborted();
       state.steps++;
-      const plan = DecisionSchema.parse(await opts.model.call(DecisionSchema,
+      const answer = DecisionSchema.parse(await opts.model.call(DecisionSchema,
         unavailable.length ? `${PLANNER_PROMPT}\n${UNAVAILABLE_PROMPT}` : PLANNER_PROMPT,
         JSON.stringify({ alert: opts.alert, language, evidence: state.evidence, history: promptTrace(state.trace), ...notConnected, ...(opts.useState !== false ? { hypotheses: state.decisions.at(-1)?.hypotheses ?? [] } : {}) }), "generation"));
       opts.abortSignal?.throwIfAborted();
-      const ids = new Set(state.evidence.map(e => e.id));
-      if (plan.hypotheses.some(h => [...h.supporting_ids, ...h.refuting_ids].some(id => !ids.has(id)))) throw new Error("Planner cited evidence it has not seen");
+      // One bad planner citation does not end the run. The final diagnosis is still checked in full below.
+      const { plan, dropped } = dropUnseenCitations(answer, state.evidence);
       state.decisions.push(plan);
+      if (dropped.length) state.dropped_citations.push({ decision: state.decisions.length, evidence_ids: dropped });
       checkpoint();
       if (plan.done) { state.stop_reason = "model_done"; break; }
       const found = await read(plan.tool, toolInput(plan.tool, plan.query, opts.alert.service));

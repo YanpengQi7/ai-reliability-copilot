@@ -4,7 +4,7 @@
 // types describe the inputs it takes, the trace it emits, and the final result.
 
 import type { InvestigationAnalysis } from "./presentation";
-import type { Diagnosis, Decision } from "./diagnosis";
+import type { Diagnosis, Decision, DroppedCitation } from "./diagnosis";
 import type { OutputLanguage } from "@/lib/prompts";
 import type { EvidenceItem } from "./evidence";
 
@@ -48,6 +48,8 @@ export type InvestigationResult = {
   analysis: InvestigationAnalysis;
   diagnosis: Diagnosis;
   decisions: Decision[];
+  // Planner citations removed because no such evidence had been read. Absent in runs recorded before v4.
+  dropped_citations?: DroppedCitation[];
   engine_version: string;
   trace: TraceStep[];
   usage: UsageTotals;

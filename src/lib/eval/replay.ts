@@ -34,5 +34,6 @@ export async function replayProductionTrial(manifest: Manifest, cases: EvalCase[
   const trace = result.trace.map(s => ({ tool: s.tool, input: s.input, evidence_ids: s.evidence?.map(e => e.id) ?? [], observation: s.observation, status: s.status, reason: s.reason }));
   const recordedTrace = trial.trace.map(s => ({ tool: s.tool, input: s.input, evidence_ids: s.evidence_ids, observation: s.observation, status: s.status, reason: s.reason }));
   if (cursor !== decisions.length || conclusions !== 1 || hash(trace) !== hash(recordedTrace) || hash(result.evidence) !== hash(trial.evidence) || hash(result.diagnosis) !== hash(trial.diagnosis) || result.stop_reason !== trial.stop_reason) throw new Error("Production replay differs from recorded investigation");
-  return result;
+  // Recorded decisions already have these removed, so the replay cannot find them again.
+  return { ...result, dropped_citations: trial.dropped_citations };
 }

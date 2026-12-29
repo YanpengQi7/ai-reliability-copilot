@@ -38,6 +38,7 @@ export async function generateTrial(trial: Trial, c: EvalCase, m: Manifest, mode
         trial.evidence = [...state.evidence];
         trial.trace = state.trace.map(step => ({ ...step, evidence_ids: step.evidence?.map(e => e.id) ?? [] }));
         trial.decisions = [...state.decisions];
+        trial.dropped_citations = [...state.dropped_citations];
         trial.stop_reason = state.stop_reason;
         checkpoint();
       },
