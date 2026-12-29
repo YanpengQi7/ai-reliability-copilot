@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ supabaseAdmin: vi.fn() }));
 
 vi.mock("../supabase", () => ({ supabaseAdmin: mocks.supabaseAdmin }));
 
-import { getTelemetryClientIp, logToolCall, telemetryClientKey, TELEMETRY_WRITE_TIMEOUT_MS, withClientIp } from "./telemetry";
+import { getTelemetryClientIp, logToolCall, telemetryClientKey, TELEMETRY_WRITE_TIMEOUT_MS, withClientIp, withTelemetry } from "./telemetry";
 
 const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -99,6 +99,20 @@ describe("MCP telemetry persistence", () => {
     expect(stored).not.toContain("203.0.113.42");
     expect(TELEMETRY_WRITE_TIMEOUT_MS).toBe(3_000);
     expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+  });
+
+  it("hands the write to the request, so a serverless host can wait for it", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
+    const { insert } = mockTelemetryInsert({ error: null });
+    const writes: Promise<void>[] = [];
+    const tool = withTelemetry("search_kb", () => "", async () => ({ content: [] }));
+
+    await withClientIp("client-a", () => tool({}), writes);
+
+    expect(writes).toHaveLength(1);
+    await Promise.all(writes);
+    expect(insert).toHaveBeenCalledTimes(1);
   });
 
   it("logs Supabase response errors without failing the tool call", async () => {

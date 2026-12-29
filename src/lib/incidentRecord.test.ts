@@ -31,4 +31,10 @@ describe("buildIncidentRecord", () => {
       embedding: null,
     });
   });
+
+  it("removes what Postgres rejects, so one stray byte does not lose the incident", () => {
+    const record = buildIncidentRecord({ rawContext: "core dump \0\0 at 14:02 \ud83d", title: "ok 🚨" });
+    expect(record.raw_context).toBe("core dump  at 14:02 \ufffd");
+    expect(record.title).toBe("ok 🚨");
+  });
 });

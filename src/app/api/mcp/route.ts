@@ -11,6 +11,7 @@
 // Rate limit: 50 req/min per IP. Counters are shared through Upstash when its
 // REST credentials are configured, with an in-memory availability fallback.
 
+import { after } from "next/server";
 import { buildMcpServer } from "@/lib/mcp/server";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
@@ -76,6 +77,7 @@ async function handle(req: Request): Promise<Response> {
     transportRequest = new Request(req, { body: body.value });
   }
 
+  const logWrites: Promise<void>[] = [];
   return withClientIp(ip, async () => {
     const server = buildMcpServer({ requestUrl: req.url });
     const transport = new WebStandardStreamableHTTPServerTransport({
@@ -94,8 +96,9 @@ async function handle(req: Request): Promise<Response> {
       throw error;
     } finally {
       await transport.close();
+      if (logWrites.length) after(() => Promise.allSettled(logWrites));
     }
-  });
+  }, logWrites);
 }
 
 export async function GET(req: Request) {

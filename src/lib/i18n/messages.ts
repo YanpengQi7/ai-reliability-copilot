@@ -96,6 +96,10 @@ export const MESSAGES: Messages = {
   "home.saving": { en: "Saving...", zh: "保存中..." },
   "home.savingHint": { en: "Saving and redirecting...", zh: "保存并跳转中..." },
   "home.generatingHint": { en: "AI is generating sections...", zh: "AI 正在生成各段..." },
+  "home.incompleteAnswer": {
+    en: "The model's answer is missing required sections. Copy what you need from the partial result below, or analyze again.",
+    zh: "模型的回答缺少必需的部分。可以先从下方的部分结果中复制需要的内容，或重新分析。",
+  },
   "home.saveFailed": { en: "Failed to save the analysis", zh: "分析保存失败" },
   "home.analysisNotSaved": {
     en: "The analysis was generated, but it was not saved.",

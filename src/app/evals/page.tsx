@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { supabaseAdmin } from "@/lib/supabase";
-import { hasSupabase } from "@/lib/db";
+import { hasSupabase, readAllRows } from "@/lib/db";
 import { type RubricDim } from "@/lib/eval/rubric";
 import { Nav } from "@/components/Nav";
 import { getLocale } from "@/lib/i18n/server";
@@ -31,6 +31,8 @@ type AnalysisLite = {
   model: string | null;
 };
 
+type CostRow = { model: string | null; tokens_in: number | null; tokens_out: number | null; cost_usd: string | number | null; latency_ms: number | null };
+
 type IncidentLite = {
   id: string;
   title: string | null;
@@ -60,13 +62,12 @@ export default async function EvalsPage() {
 
   const sb = supabaseAdmin();
   const databaseSignal = createDatabaseQuerySignal();
-  const [{ data: evals, error: evalError }, { data: costRows, error: costError }] = await Promise.all([
+  const [{ data: evals, error: evalError }, costAll] = await Promise.all([
     sb.from("evaluations").select("*").order("created_at", { ascending: false }).limit(200).abortSignal(databaseSignal),
     // Cost rollup across all analyses (not just judged ones)
-    sb.from("analyses").select("model, tokens_in, tokens_out, cost_usd, latency_ms").abortSignal(databaseSignal),
+    readAllRows<CostRow>((from, to) => sb.from("analyses").select("model, tokens_in, tokens_out, cost_usd, latency_ms").order("id").range(from, to).abortSignal(databaseSignal)),
   ]);
   if (evalError) throw evalError;
-  if (costError) throw costError;
   const rows = (evals ?? []) as EvalRow[];
   const analysisIds = [...new Set(rows.map((r) => r.analysis_id))];
   const analysesResult = analysisIds.length
@@ -75,8 +76,6 @@ export default async function EvalsPage() {
   if (analysesResult.error) throw analysesResult.error;
   const analyses = analysesResult.data;
 
-  type CostRow = { model: string | null; tokens_in: number | null; tokens_out: number | null; cost_usd: string | number | null; latency_ms: number | null };
-  const costAll = (costRows ?? []) as CostRow[];
   const costWithData = costAll.filter((r) => r.cost_usd != null);
   const totalCostUsd = costWithData.reduce((acc, r) => acc + Number(r.cost_usd ?? 0), 0);
   const totalTokensIn = costWithData.reduce((acc, r) => acc + (r.tokens_in ?? 0), 0);

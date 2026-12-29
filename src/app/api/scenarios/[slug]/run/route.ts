@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server";
-import { generateObject } from "ai";
-import { AnalysisSchema } from "@/lib/schema";
-import { analysisModel, analysisModelSpec, modelConfigProblem, modelName } from "@/lib/ai";
+import { generateAnalysis, type GeneratedAnalysis } from "@/lib/generateAnalysis";
+import { analysisModelSpec, modelConfigProblem, modelName } from "@/lib/ai";
 import { getSystemPrompt, buildUserPrompt } from "@/lib/prompts";
 import { SCENARIOS } from "@/lib/scenarios";
 import { supabaseAdmin } from "@/lib/supabase";
 import { hasSupabase } from "@/lib/db";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
-import { calcCost, normalizeUsage } from "@/lib/cost";
 import { embed, buildSignature } from "@/lib/embeddings";
 import { retrieveContext, formatChunksForPrompt, recordRetrievedChunks } from "@/lib/kb";
 import { apiError } from "@/lib/http";
@@ -52,15 +50,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const deadline = createProviderDeadline(req.signal);
   const queryText = [scenario.title, scenario.service, scenario.symptoms, scenario.context].filter(Boolean).join(" ").slice(0, 4000);
   let retrieved: Awaited<ReturnType<typeof retrieveContext>>;
-  let object;
-  let tokens_in = 0;
-  let tokens_out = 0;
+  let generated: GeneratedAnalysis;
   try {
     retrieved = await retrieveContext(queryText, { limit: 5, abortSignal: deadline.signal });
     const internal_context = formatChunksForPrompt(retrieved.chunks);
-    const result = await generateObject({
-      model: analysisModel(spec),
-      schema: AnalysisSchema,
+    generated = await generateAnalysis({
+      spec,
       system: getSystemPrompt(version),
       prompt: buildUserPrompt({
         service: scenario.service,
@@ -69,11 +64,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
         language,
         internal_context,
       }),
-      temperature: 0.2,
       abortSignal: deadline.signal,
     });
-    object = result.object;
-    ({ tokens_in, tokens_out } = normalizeUsage(result.usage));
   } catch (err) {
     const failure = classifyProviderDeadlineFailure(req.signal, deadline);
     if (failure === "request_aborted") {
@@ -87,15 +79,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     return ctx.response(providerErrorResponse(err, { status: 502, code: "LLM_ERROR", message: "Analysis provider failed. Please try again." }, ctx.requestId));
   }
   const latency = Date.now() - started;
-  const cost_usd = calcCost(modelName(spec), tokens_in, tokens_out);
 
   const sb = supabaseAdmin();
   const signature = buildSignature({
     title: scenario.title,
     service: scenario.service,
     symptoms: scenario.symptoms,
-    summary: object.summary,
-    severity: object.severity,
+    summary: generated.analysis.summary,
+    severity: generated.analysis.severity,
   });
   const embedding = await embed(signature, deadline.signal);
   const incidentDeadline = createDatabaseDeadline(req.signal);
@@ -132,12 +123,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   const { data: anaRow, error: e2 } = await sb.from("analyses").insert(
     buildAnalysisRecord({
       incidentId: inc.id,
-      analysis: object,
+      analysis: generated.analysis,
       model: modelName(spec),
       promptVersion: version,
       outputLanguage: language,
       latencyMs: latency,
-      usage: { tokens_in, tokens_out, cost_usd },
+      usage: generated.usage,
     }),
   ).select("id").abortSignal(analysisDeadline.signal).single();
   if (e2 || !anaRow) {
