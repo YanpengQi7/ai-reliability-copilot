@@ -10,7 +10,16 @@
 
 ## Install
 
-**This package is not on npm yet.** Until then, use it from a clone, with Node.js 22 or later:
+**From npm**, with Node.js 20.12 or later. If npm answers `404 Not Found`, the first version is not published yet: use a clone, as below.
+
+```bash
+echo "checkout p99 latency is 8s since 14:02 UTC" | npx sre-copilot-cli analyze   # try it on the public demo
+npm install -g sre-copilot-cli   # or put `sre` on your PATH
+```
+
+The package is `sre-copilot-cli` and its command is `sre`. The npm package named `sre` is a different project.
+
+**From a clone**, with Node.js 22 or later:
 
 ```bash
 git clone https://github.com/YanpengQi7/ai-reliability-copilot.git
@@ -72,7 +81,7 @@ The report cites an evidence ID for each finding, and lists that evidence below.
 
 ## sre mcp
 
-Run this in the clone, after steps 1 and 2 above:
+Run this in the folder with your two settings files, after steps 1 and 2 above. If `sre` is not on your PATH, write `npx -y sre-copilot-cli mcp` instead of `sre mcp`:
 
 ```bash
 claude mcp add sre-copilot -- sre mcp --env-file "$PWD/.env.local" --config "$PWD/telemetry.config.json"

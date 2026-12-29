@@ -42,6 +42,10 @@ describe("installed package", () => {
     expect(readdirSync(join(dir, "app/node_modules")).filter(name => !name.startsWith("."))).toEqual(["sre-copilot-cli"]);
     expect(readdirSync(join(dir, "app/node_modules/sre-copilot-cli")).sort()).toEqual(["LICENSE", "README.md", "bin", "dist", "package.json"]);
   });
+  it("runs under its package name, as `npx sre-copilot-cli` does", () => {
+    const out = execFileSync("npx", ["--offline", "--no", "--", "sre-copilot-cli", "--help"], { cwd: join(dir, "app"), env: cleanEnv() as NodeJS.ProcessEnv, encoding: "utf8", stdio: "pipe" });
+    expect(out).toContain("sre investigate");
+  });
   it("explains its commands, and refuses unknown ones", async () => {
     expect(await sre(["--help"])).toMatchObject({ code: 0, out: expect.stringMatching(/sre investigate[\s\S]*sre mcp[\s\S]*sre analyze/) });
     expect(await sre(["investigate", "--help"])).toMatchObject({ code: 0, out: expect.stringContaining("--service") });
