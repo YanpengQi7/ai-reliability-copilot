@@ -68,6 +68,14 @@ export async function POST(req: NextRequest) {
   const input = redactSensitiveValue(parsed.data);
   const sb = supabaseAdmin();
 
+  // Record which KB chunks the streaming /api/analyze pipeline retrieved.
+  // We re-run retrieval with the same query so the junction is consistent
+  // — slight cost (1 extra embed call), but the audit trail is now complete.
+  // It runs alongside the writes below, so it adds no waiting of its own.
+  const queryText = [input.title, input.service, input.symptoms, input.raw_context].filter(Boolean).join(" ").slice(0, 4000);
+  const retrieval = retrieveContext(queryText, { limit: 5, abortSignal: createDatabaseDeadline(req.signal).signal })
+    .then((result) => ({ chunks: result.chunks }), (error: unknown) => ({ error }));
+
   // Build similarity-search artifacts. Both are best-effort: a failure here
   // must not block the incident write (analysis succeeded, that's the contract).
   const signature = buildSignature({
@@ -149,15 +157,10 @@ export async function POST(req: NextRequest) {
     return ctx.response(apiError(500, "DB_ERROR", "Could not save the analysis.", { requestId: ctx.requestId }));
   }
 
-  // Record which KB chunks the streaming /api/analyze pipeline retrieved.
-  // We re-run retrieval with the same query so the junction is consistent
-  // — slight cost (1 extra embed call), but the audit trail is now complete.
   try {
-    const auditDeadline = createDatabaseDeadline(req.signal);
-    const queryText = [input.title, input.service, input.symptoms, input.raw_context].filter(Boolean).join(" ").slice(0, 4000);
-    const r = await retrieveContext(queryText, { limit: 5, abortSignal: auditDeadline.signal });
-    auditDeadline.signal.throwIfAborted();
-    await recordRetrievedChunks(ana.id, r.chunks, { abortSignal: auditDeadline.signal });
+    const retrieved = await retrieval;
+    if ("error" in retrieved) throw retrieved.error;
+    await recordRetrievedChunks(ana.id, retrieved.chunks, { abortSignal: createDatabaseDeadline(req.signal).signal });
   } catch (err) {
     if (!req.signal.aborted) {
       ctx.log("warn", "kb_audit_write_failed", {

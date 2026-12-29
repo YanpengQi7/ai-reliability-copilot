@@ -38,7 +38,7 @@ function mockClient(
     ? { select: incidentSelect }
     : { select: analysisSelect });
   mocks.supabaseAdmin.mockReturnValue({ from });
-  return { maybeSingle, order, incidentAbortSignal, analysisAbortSignal };
+  return { maybeSingle, order, incidentSelect, incidentAbortSignal, analysisAbortSignal };
 }
 
 function mockListQuery(result: { data: unknown[] | null; error: unknown }) {
@@ -107,6 +107,14 @@ describe("getIncidentWithAnalyses", () => {
     mockClient({ data: incident, error: null }, { data: analyses, error: null });
 
     await expect(getIncidentWithAnalyses(incident.id)).resolves.toEqual({ incident, analyses });
+  });
+
+  it("does not fetch the embedding, which every CLI poll would download", async () => {
+    const { incidentSelect } = mockClient({ data: { id: "incident-1" }, error: null });
+
+    await getIncidentWithAnalyses("incident-1");
+
+    expect(incidentSelect).toHaveBeenCalledWith("id, title, service, symptoms, raw_context, created_at");
   });
 
   it("propagates request cancellation to both database queries", async () => {

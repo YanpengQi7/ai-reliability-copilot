@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { supabaseAdmin } from "./supabase";
 import { hasSupabase } from "./db";
-import { embed, embeddingForDatabase, hasEmbeddingProvider } from "./embeddings";
+import { embed, embedMany, embeddingForDatabase, hasEmbeddingProvider } from "./embeddings";
 import { scanForSecrets } from "./secretScan";
 
 export type KbKind = "runbook" | "postmortem" | "service" | "architecture" | "other";
@@ -45,6 +45,8 @@ export function chunkMarkdown(text: string, opts: { maxChars?: number; overlapCh
       // Single paragraph too big — hard split
       for (let i = 0; i < p.length; i += maxChars - overlapChars) {
         chunks.push(p.slice(i, i + maxChars));
+        // The next slice would only repeat the overlap at the end of this one.
+        if (i + maxChars >= p.length) break;
       }
       buf = "";
     } else {
@@ -63,8 +65,10 @@ export function hashContent(text: string): string {
 
 /**
  * Idempotent upsert of a document + its chunks.
- * - If content_hash matches, no-op (skip re-embedding to save tokens)
+ * - If content_hash matches, no-op (skip re-embedding to save tokens), unless a
+ *   provider is available and some chunks still have no embedding
  * - Otherwise delete old chunks, insert new ones with embeddings (when provider available)
+ * - content_hash is written last, so an ingest that fails halfway is repeated next time
  */
 export async function ingestDocument(input: {
   source_path: string;
@@ -72,7 +76,7 @@ export async function ingestDocument(input: {
   title?: string;
   raw_text: string;
   allowSecrets?: boolean;  // override the guard (use only if you know what you're doing)
-}): Promise<{ document_id: string; chunks_written: number; skipped: boolean; secret_findings?: ReturnType<typeof scanForSecrets> }> {
+}): Promise<{ document_id: string; chunks_written: number; chunks_without_embedding: number; skipped: boolean; secret_findings?: ReturnType<typeof scanForSecrets> }> {
   if (!hasSupabase()) throw new Error("Supabase not configured");
 
   // Refuse to ingest content that looks like it has secrets. Stops the most
@@ -96,10 +100,27 @@ export async function ingestDocument(input: {
   if (lookupError) throw lookupError;
 
   if (existing && existing.content_hash === hash) {
-    return { document_id: existing.id, chunks_written: 0, skipped: true };
+    // Vector search cannot see chunks stored without an embedding, for example
+    // when the document was ingested before OPENAI_API_KEY was set.
+    let missingEmbedding = false;
+    if (hasEmbeddingProvider()) {
+      const { data: missing, error: missingError } = await sb
+        .from("kb_chunks")
+        .select("id")
+        .eq("document_id", existing.id)
+        .is("embedding", null)
+        .limit(1);
+      if (missingError) throw missingError;
+      missingEmbedding = Boolean(missing?.length);
+    }
+    if (!missingEmbedding) return { document_id: existing.id, chunks_written: 0, chunks_without_embedding: 0, skipped: true };
   }
 
-  // Upsert document
+  // Embed before touching the stored document, so it stays searchable meanwhile.
+  const chunks = chunkMarkdown(input.raw_text);
+  const embeddings = await embedMany(chunks);
+
+  // Upsert document. The real hash follows once the chunks are stored.
   const { data: doc, error: e1 } = await sb
     .from("kb_documents")
     .upsert(
@@ -108,7 +129,7 @@ export async function ingestDocument(input: {
         source_path: input.source_path,
         kind: input.kind,
         title: input.title ?? null,
-        content_hash: hash,
+        content_hash: `pending:${hash}`,
         raw_text: input.raw_text,
         updated_at: new Date().toISOString(),
       },
@@ -122,38 +143,25 @@ export async function ingestDocument(input: {
   const { error: deleteError } = await sb.from("kb_chunks").delete().eq("document_id", doc.id);
   if (deleteError) throw deleteError;
 
-  // Chunk + embed + insert
-  const chunks = chunkMarkdown(input.raw_text);
-  const rows: Array<{
-    document_id: string;
-    chunk_index: number;
-    text: string;
-    embedding: number[] | null;
-    signature: string;
-    token_count: number;
-  }> = [];
-  for (let i = 0; i < chunks.length; i++) {
-    const text = chunks[i];
-    const embedding = await embed(text);
-    rows.push({
+  if (chunks.length > 0) {
+    const { error: e2 } = await sb.from("kb_chunks").insert(chunks.map((text, i) => ({
       document_id: doc.id,
       chunk_index: i,
       text,
-      embedding,
+      embedding: embeddingForDatabase(embeddings[i]),
       signature: text,
       token_count: Math.ceil(text.length / 4), // rough heuristic
-    });
-  }
-  if (rows.length > 0) {
-    // supabase-js wants embeddings as strings for vector(...) columns
-    const formatted = rows.map((r) => ({
-      ...r,
-      embedding: embeddingForDatabase(r.embedding),
-    }));
-    const { error: e2 } = await sb.from("kb_chunks").insert(formatted);
+    })));
     if (e2) throw e2;
   }
-  return { document_id: doc.id, chunks_written: rows.length, skipped: false };
+  const { error: hashError } = await sb.from("kb_documents").update({ content_hash: hash }).eq("id", doc.id);
+  if (hashError) throw hashError;
+  return {
+    document_id: doc.id,
+    chunks_written: chunks.length,
+    chunks_without_embedding: embeddings.filter((embedding) => !embedding).length,
+    skipped: false,
+  };
 }
 
 /**

@@ -8,7 +8,7 @@ vi.mock("openai", () => ({
   },
 }));
 
-import { embed, embeddingForDatabase, EMBEDDING_TIMEOUT_MS } from "./embeddings";
+import { embed, embedMany, embeddingForDatabase, EMBEDDING_BATCH_SIZE, EMBEDDING_TIMEOUT_MS } from "./embeddings";
 
 describe("embed", () => {
   beforeEach(() => {
@@ -63,6 +63,48 @@ describe("embed", () => {
       error.message,
       { timed_out: false },
     );
+  });
+});
+
+describe("embedMany", () => {
+  beforeEach(() => {
+    process.env.OPENAI_API_KEY = "test-key";
+    mocks.create.mockReset();
+  });
+
+  afterEach(() => {
+    delete process.env.OPENAI_API_KEY;
+    vi.restoreAllMocks();
+  });
+
+  const texts = Array.from({ length: EMBEDDING_BATCH_SIZE + 2 }, (_, i) => `chunk ${i}`);
+
+  it("sends batches and keeps every vector with its text", async () => {
+    // Answer in reverse order: positions must come from `index`.
+    mocks.create.mockImplementation(async ({ input }: { input: string[] }) => ({
+      data: input.map((text, index) => ({ index, embedding: [Number(text.split(" ")[1])] })).reverse(),
+    }));
+
+    await expect(embedMany(texts)).resolves.toEqual(texts.map((_, i) => [i]));
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves null for a failed batch and keeps the others", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.create.mockRejectedValueOnce(new Error("provider unavailable"))
+      .mockResolvedValueOnce({ data: [{ index: 0, embedding: [1] }, { index: 1, embedding: [2] }] });
+
+    const result = await embedMany(texts);
+
+    expect(result.slice(0, EMBEDDING_BATCH_SIZE).every((embedding) => embedding === null)).toBe(true);
+    expect(result.slice(EMBEDDING_BATCH_SIZE)).toEqual([[1], [2]]);
+  });
+
+  it("makes no request without a provider", async () => {
+    delete process.env.OPENAI_API_KEY;
+
+    await expect(embedMany(["a", "b"])).resolves.toEqual([null, null]);
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 });
 

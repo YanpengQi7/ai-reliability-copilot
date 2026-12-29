@@ -31,6 +31,10 @@ export type AnalysisRow = {
   created_at: string;
 };
 
+// Named on purpose: "*" also returns the 1536-number embedding (about 19 KB of
+// JSON per row), which no reader uses and the CLI downloads on every poll.
+const INCIDENT_COLUMNS = "id, title, service, symptoms, raw_context, created_at";
+
 export function hasSupabase() {
   return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
@@ -41,7 +45,7 @@ export async function listIncidents(limit = 50, options: { abortSignal?: AbortSi
   const sb = supabaseAdmin();
   const query = sb
     .from("incidents")
-    .select("*")
+    .select(INCIDENT_COLUMNS)
     .order("created_at", { ascending: false })
     .limit(limit);
   if (options.abortSignal) query.abortSignal(options.abortSignal);
@@ -54,7 +58,7 @@ export async function listIncidents(limit = 50, options: { abortSignal?: AbortSi
 export async function getIncident(id: string, options: { abortSignal?: AbortSignal } = {}): Promise<IncidentRow | null> {
   if (!hasSupabase()) return null;
   options.abortSignal?.throwIfAborted();
-  const query = supabaseAdmin().from("incidents").select("*").eq("id", id);
+  const query = supabaseAdmin().from("incidents").select(INCIDENT_COLUMNS).eq("id", id);
   if (options.abortSignal) query.abortSignal(options.abortSignal);
   const { data, error } = await query.maybeSingle();
   options.abortSignal?.throwIfAborted();
@@ -77,7 +81,7 @@ export async function getIncidentWithAnalyses(id: string, options: { abortSignal
   if (!hasSupabase()) return null;
   options.abortSignal?.throwIfAborted();
   const sb = supabaseAdmin();
-  const incidentQuery = sb.from("incidents").select("*").eq("id", id);
+  const incidentQuery = sb.from("incidents").select(INCIDENT_COLUMNS).eq("id", id);
   if (options.abortSignal) incidentQuery.abortSignal(options.abortSignal);
   const { data: incident, error: e1 } = await incidentQuery.maybeSingle();
   options.abortSignal?.throwIfAborted();

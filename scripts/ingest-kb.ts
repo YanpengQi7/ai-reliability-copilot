@@ -76,6 +76,9 @@ async function main() {
         ingested++;
         chunks += r.chunks_written;
         console.log(`  ✓  ${rel} (${kind}, ${r.chunks_written} chunks)`);
+        if (hasEmbeddingProvider() && r.chunks_without_embedding > 0) {
+          console.warn(`  !  ${rel}: ${r.chunks_without_embedding} chunk(s) have no embedding; run this again to retry`);
+        }
       }
     } catch (e) {
       failed++;

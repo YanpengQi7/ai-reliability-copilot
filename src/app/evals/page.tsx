@@ -60,8 +60,13 @@ export default async function EvalsPage() {
 
   const sb = supabaseAdmin();
   const databaseSignal = createDatabaseQuerySignal();
-  const { data: evals, error: evalError } = await sb.from("evaluations").select("*").order("created_at", { ascending: false }).limit(200).abortSignal(databaseSignal);
+  const [{ data: evals, error: evalError }, { data: costRows, error: costError }] = await Promise.all([
+    sb.from("evaluations").select("*").order("created_at", { ascending: false }).limit(200).abortSignal(databaseSignal),
+    // Cost rollup across all analyses (not just judged ones)
+    sb.from("analyses").select("model, tokens_in, tokens_out, cost_usd, latency_ms").abortSignal(databaseSignal),
+  ]);
   if (evalError) throw evalError;
+  if (costError) throw costError;
   const rows = (evals ?? []) as EvalRow[];
   const analysisIds = [...new Set(rows.map((r) => r.analysis_id))];
   const analysesResult = analysisIds.length
@@ -70,9 +75,6 @@ export default async function EvalsPage() {
   if (analysesResult.error) throw analysesResult.error;
   const analyses = analysesResult.data;
 
-  // Cost rollup across all analyses (not just judged ones)
-  const { data: costRows, error: costError } = await sb.from("analyses").select("model, tokens_in, tokens_out, cost_usd, latency_ms").abortSignal(databaseSignal);
-  if (costError) throw costError;
   type CostRow = { model: string | null; tokens_in: number | null; tokens_out: number | null; cost_usd: string | number | null; latency_ms: number | null };
   const costAll = (costRows ?? []) as CostRow[];
   const costWithData = costAll.filter((r) => r.cost_usd != null);

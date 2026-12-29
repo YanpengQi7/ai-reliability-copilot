@@ -91,6 +91,42 @@ describe("scanForSecrets — detection", () => {
   });
 });
 
+describe("credential formats that used to pass unredacted", () => {
+  const body = "aB3dE5fG7hJ9kL1mN2pQ4rS6";
+  const awsSecret = "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY";
+  it.each([
+    ["OpenAI project key", "sk-" + `proj-${body}_${body}-x9`, "OpenAI API key"],
+    ["OpenAI service account key", "sk-" + `svcacct-${body}${body}`, "OpenAI API key"],
+    ["GitHub OAuth token", "gho_" + "a1B2".repeat(9), "GitHub token"],
+    ["GitHub Actions token", "ghs_" + "a1B2".repeat(9), "GitHub token"],
+    ["temporary AWS key ID", "ASIA" + "IOSFODNN7EXAMPLE", "AWS Access Key"],
+    ["Slack app token", "xapp-" + "1-A0000000000-1234567890-abcdef", "Slack token"],
+    ["Slack webhook", "https://hooks.slack.com/" + "services/T00000000/B00000000/" + body, "Slack webhook URL"],
+    ["npm token", "npm_" + "a1B2".repeat(9), "npm token"],
+    ["Hugging Face token", "hf_" + "a1B2".repeat(9), "Hugging Face token"],
+  ])("redacts a %s", (_label, secret, pattern) => {
+    expect(redactSecrets(`before ${secret} after`)).toBe(`before [REDACTED: ${pattern}] after`);
+    expect(scanForSecrets(secret).some((f) => f.pattern === pattern)).toBe(true);
+  });
+
+  it.each([
+    `aws_secret_access_key = ${awsSecret}`,
+    `AWS_SECRET_ACCESS_KEY=${awsSecret}`,
+    `{"SecretAccessKey": "${awsSecret}"}`,
+    JSON.stringify({ log: `{"SecretAccessKey": "${awsSecret}"}` }),
+    `${awsSecret} is the aws secret`,
+  ])("redacts an AWS secret key: %#", (text) => {
+    expect(redactSecrets(text)).not.toContain(awsSecret);
+  });
+
+  it("stays fast on a large pasted base64 blob", () => {
+    const blob = "aB3/".repeat(12_500); // the largest accepted incident; this took about 3 s
+    const started = performance.now();
+    expect(redactSecrets(blob)).toBe(blob);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
 describe("scanForSecrets — clean input", () => {
   it("returns no findings for ordinary prose", () => {
     expect(scanForSecrets("The payment service returned 500s after the deploy at 14:00.")).toEqual([]);
