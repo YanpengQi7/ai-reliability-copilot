@@ -70,7 +70,13 @@ The model can only pick from the metrics you list and supply literal search text
 
 ## Use it from your terminal (CLI)
 
-The `sre` command is not on npm yet. Once it is, `npx sre-copilot-cli` will run it without a clone. Until then, from a clone of this repo:
+The [`sre-copilot-cli`](https://www.npmjs.com/package/sre-copilot-cli) package on npm provides the `sre` command. It needs Node.js 20.12 or later:
+
+```bash
+npm install -g sre-copilot-cli   # or run it once with `npx sre-copilot-cli`
+```
+
+Or build it from a clone of this repo:
 
 ```bash
 npm ci && npm run build:cli

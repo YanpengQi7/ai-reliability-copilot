@@ -10,7 +10,7 @@
 
 ## Install
 
-**From npm**, with Node.js 20.12 or later. If npm answers `404 Not Found`, the first version is not published yet: use a clone, as below.
+**From npm**, with Node.js 20.12 or later.
 
 ```bash
 echo "checkout p99 latency is 8s since 14:02 UTC" | npx sre-copilot-cli analyze   # try it on the public demo
