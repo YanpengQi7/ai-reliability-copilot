@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ supabaseAdmin: vi.fn() }));
+const mocks = vi.hoisted(() => ({ supabaseAdmin: vi.fn(), create: vi.fn() }));
 
 vi.mock("./supabase", () => ({ supabaseAdmin: mocks.supabaseAdmin }));
+vi.mock("openai", () => ({
+  default: class MockOpenAI {
+    embeddings = { create: mocks.create };
+  },
+}));
 
-import { ingestDocument, recordRetrievedChunks, retrieveContext, type RetrievedChunk } from "./kb";
+import { chunkMarkdown, hashContent, ingestDocument, recordRetrievedChunks, retrieveContext, type RetrievedChunk } from "./kb";
 
 const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -130,5 +135,80 @@ describe("ingestDocument", () => {
     });
 
     await expect(ingestDocument(input)).rejects.toBe(error);
+  });
+
+  // Just enough of the Supabase client to run a whole ingest against two in-memory tables.
+  function fakeDatabase(options: { existing?: { id: string; content_hash: string }; unembedded?: boolean; insertError?: Error } = {}) {
+    const hashes: string[] = [];
+    const inserted: Array<{ text: string; embedding: unknown }> = [];
+    const documents = {
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: options.existing ?? null, error: null }) }) }),
+      upsert: (row: { content_hash: string }) => {
+        hashes.push(row.content_hash);
+        return { select: () => ({ single: async () => ({ data: { id: "document-1" }, error: null }) }) };
+      },
+      update: (row: { content_hash: string }) => ({ eq: async () => { hashes.push(row.content_hash); return { error: null }; } }),
+    };
+    const chunks = {
+      select: () => ({ eq: () => ({ is: () => ({ limit: async () => ({ data: options.unembedded ? [{ id: "chunk-1" }] : [], error: null }) }) }) }),
+      delete: () => ({ eq: async () => ({ error: null }) }),
+      insert: async (rows: typeof inserted) => {
+        if (options.insertError) return { error: options.insertError };
+        inserted.push(...rows);
+        return { error: null };
+      },
+    };
+    mocks.supabaseAdmin.mockReturnValue({ from: (table: string) => (table === "kb_documents" ? documents : chunks) });
+    return { hashes, inserted };
+  }
+  const hash = hashContent(input.raw_text);
+
+  it("stores the final hash only after the chunks", async () => {
+    const { hashes, inserted } = fakeDatabase();
+
+    await expect(ingestDocument(input)).resolves.toMatchObject({ chunks_written: 1, skipped: false });
+    expect(hashes).toEqual([`pending:${hash}`, hash]);
+    expect(inserted).toHaveLength(1);
+  });
+
+  it("does not mark a document as ingested when its chunks could not be stored", async () => {
+    const insertError = new Error("chunk insert unavailable");
+    const { hashes } = fakeDatabase({ insertError });
+
+    await expect(ingestDocument(input)).rejects.toBe(insertError);
+    expect(hashes).toEqual([`pending:${hash}`]);
+  });
+
+  describe("with an embedding provider", () => {
+    beforeEach(() => {
+      process.env.OPENAI_API_KEY = "test-key";
+      mocks.create.mockReset();
+      mocks.create.mockResolvedValue({ data: [{ index: 0, embedding: [0.5] }] });
+    });
+    afterEach(() => { delete process.env.OPENAI_API_KEY; });
+
+    it("skips an unchanged document whose chunks all have embeddings", async () => {
+      fakeDatabase({ existing: { id: "document-1", content_hash: hash } });
+
+      await expect(ingestDocument(input)).resolves.toMatchObject({ skipped: true });
+      expect(mocks.create).not.toHaveBeenCalled();
+    });
+
+    it("embeds an unchanged document that was stored without embeddings", async () => {
+      const { inserted } = fakeDatabase({ existing: { id: "document-1", content_hash: hash }, unembedded: true });
+
+      await expect(ingestDocument(input)).resolves.toMatchObject({ skipped: false, chunks_without_embedding: 0 });
+      expect(inserted[0].embedding).toEqual([0.5]);
+    });
+  });
+});
+
+describe("chunkMarkdown", () => {
+  it("does not end a long paragraph with a chunk that only repeats the overlap", () => {
+    const text = Array.from({ length: 2_800 }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
+    const chunks = chunkMarkdown(text);
+
+    expect(chunks.map((c) => c.length)).toEqual([1_500, 1_450]);
+    expect(chunks[0] + chunks[1].slice(150)).toBe(text);
   });
 });

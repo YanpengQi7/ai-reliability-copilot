@@ -21,27 +21,24 @@ export function embeddingForDatabase(embedding?: number[] | null): string | null
   return embedding ? (embedding as unknown as string) : null;
 }
 
-/**
- * Compute a 1536-dim embedding for the given text.
- * Returns null if no embedding provider is configured (caller should fall back
- * to trigram search). Returns null on transient error too — caller should
- * never crash on embedding failures, similar-incident search is best-effort.
- */
-export async function embed(text: string, requestSignal?: AbortSignal): Promise<number[] | null> {
+const MAX_INPUT_CHARS = 8000; // 8000-char safety margin under 8191 token limit
+// Well under the API's limits of 2048 inputs and 300K tokens per request.
+export const EMBEDDING_BATCH_SIZE = 64;
+
+async function requestEmbeddings(input: string | string[], requestSignal?: AbortSignal) {
   const client = getOpenAI();
   if (!client) return null;
   const deadline = createProviderDeadline(requestSignal, EMBEDDING_TIMEOUT_MS);
   try {
-    const trimmed = text.slice(0, 8000); // 8000-char safety margin under 8191 token limit
     const res = await client.embeddings.create(
-      { model: EMBEDDING_MODEL, input: trimmed },
+      { model: EMBEDDING_MODEL, input },
       {
         signal: deadline.signal,
         timeout: EMBEDDING_TIMEOUT_MS,
         maxRetries: 1,
       },
     );
-    return res.data[0]?.embedding ?? null;
+    return res.data;
   } catch (err) {
     if (!requestSignal?.aborted) {
       console.error("[embed] failed:", safeErrorDetail(err), {
@@ -50,6 +47,29 @@ export async function embed(text: string, requestSignal?: AbortSignal): Promise<
     }
     return null;
   }
+}
+
+/**
+ * Compute a 1536-dim embedding for the given text.
+ * Returns null if no embedding provider is configured (caller should fall back
+ * to trigram search). Returns null on transient error too — caller should
+ * never crash on embedding failures, similar-incident search is best-effort.
+ */
+export async function embed(text: string, requestSignal?: AbortSignal): Promise<number[] | null> {
+  const data = await requestEmbeddings(text.slice(0, MAX_INPUT_CHARS), requestSignal);
+  return data?.[0]?.embedding ?? null;
+}
+
+/** Like embed(), for many texts in few requests. A failed batch leaves null at its positions. */
+export async function embedMany(texts: string[], requestSignal?: AbortSignal): Promise<Array<number[] | null>> {
+  const embeddings: Array<number[] | null> = texts.map(() => null);
+  if (!hasEmbeddingProvider()) return embeddings;
+  for (let start = 0; start < texts.length; start += EMBEDDING_BATCH_SIZE) {
+    const batch = texts.slice(start, start + EMBEDDING_BATCH_SIZE).map((text) => text.slice(0, MAX_INPUT_CHARS));
+    const data = await requestEmbeddings(batch, requestSignal);
+    for (const item of data ?? []) embeddings[start + item.index] = item.embedding;
+  }
+  return embeddings;
 }
 
 /**
