@@ -74,6 +74,20 @@ describe("dedicated investigation report", () => {
     expect(buildInvestigationMarkdown(result, context)).not.toContain("Live telemetry");
   });
 
+  it("lists ignored planner citations with their decision, and stays silent when there were none", () => {
+    const dropped = { ...result, dropped_citations: [{ decision: 1, evidence_ids: ["invented\n# heading"] }] };
+    const json = JSON.parse(buildInvestigationJson(dropped, context));
+    expect(json.result.dropped_citations).toEqual([{ decision: 1, evidence_ids: ["invented\n# heading"] }]);
+    expect(json.reference_audit.missing_ids).not.toContain("invented\n# heading");
+    const markdown = buildInvestigationMarkdown(dropped, context);
+    expect(markdown.split("**Ignored citations (no such evidence was read):** invented \\# heading")).toHaveLength(2);
+    expect(buildInvestigationMarkdown(dropped, context, { locale: "zh" })).toContain("**已忽略的引用（当时没有读到这条证据）:** invented");
+    for (const none of [result, { ...result, dropped_citations: [] }]) {
+      expect(JSON.parse(buildInvestigationJson(none, context)).result).not.toHaveProperty("dropped_citations");
+      expect(buildInvestigationMarkdown(none, context)).not.toContain("Ignored citations");
+    }
+  });
+
   it("exports a sanitized custom incident identity without exporting its raw context", () => {
     const reportContext = { scenario_slug: "custom", title: "Checkout latency", service: "checkout", requested_language: "en" as const, max_steps_requested: 12 };
     const jsonText = buildInvestigationJson(result, reportContext);

@@ -47,7 +47,7 @@ describe("production/eval execution parity", () => {
     const tape: { schema: unknown; system: string; prompt: unknown; output: unknown }[] = [];
     const recording: EvalModel = { async call<T>(schema: z.ZodType<T>, system: string, prompt: string) {
       const input = JSON.parse(prompt);
-      const output = Object.is(schema, DiagnosisSchema) ? diagnosis : { hypotheses: [], done: stop === "model_done" && input.history.length > 0, tool: "get_metrics", query: "", reason: "Inspect metrics" };
+      const output = Object.is(schema, DiagnosisSchema) ? diagnosis : { hypotheses: [{ hypothesis: "Pool", supporting_ids: ["alert-context", "invented"], refuting_ids: [], missing: "" }], done: stop === "model_done" && input.history.length > 0, tool: "get_metrics", query: "", reason: "Inspect metrics" };
       tape.push({ schema: z.toJSONSchema(schema), system, prompt: input, output });
       return schema.parse(output);
     } };
@@ -68,6 +68,8 @@ describe("production/eval execution parity", () => {
     expect(trial.diagnosis).toEqual(production.diagnosis);
     expect(trial.evidence).toEqual(production.evidence);
     expect(trial.decisions).toEqual(production.decisions);
+    expect(trial.dropped_citations).toEqual(production.dropped_citations);
+    expect(trial.dropped_citations?.[0]).toEqual({ decision: 1, evidence_ids: ["invented"] });
     expect(trial.stop_reason).toBe(production.stop_reason);
     expect(production.stop_reason).toBe(stop);
     expect(production.engine_version).toBe(INVESTIGATION_ENGINE_VERSION);
@@ -76,11 +78,13 @@ describe("production/eval execution parity", () => {
     trial.status = "succeeded";
     const replayed = await replayProductionTrial(manifest, cases, trial);
     expect(replayed.analysis).toEqual(production.analysis);
+    expect(replayed.dropped_citations).toEqual(production.dropped_citations);
     await expect(replayProductionTrial({ ...manifest, prompt_hash: "changed" }, cases, trial)).rejects.toThrow(/prompts changed/);
     await expect(replayProductionTrial({ ...manifest, schema_hash: "changed" }, cases, trial)).rejects.toThrow(/schemas changed/);
     await expect(replayProductionTrial(manifest, cases, { ...trial, evidence: [] })).rejects.toThrow(/differs/);
     await expect(replayProductionTrial({ ...manifest, engine_version: "experimental-eval-v2" }, cases, trial)).rejects.toThrow(/shared-engine/);
     await expect(replayProductionTrial({ ...manifest, engine_version: "shared-investigator-v1" }, cases, trial)).rejects.toThrow(/shared-engine/);
     await expect(replayProductionTrial({ ...manifest, engine_version: "shared-investigator-v2" }, cases, trial)).rejects.toThrow(/shared-engine/);
+    await expect(replayProductionTrial({ ...manifest, engine_version: "shared-investigator-v3" }, cases, trial)).rejects.toThrow(/shared-engine/);
   });
 });

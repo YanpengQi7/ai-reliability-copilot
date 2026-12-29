@@ -48,6 +48,7 @@ async function runOne(scenario: Scenario, language: OutputLanguage) {
   const wall = ((Date.now() - started) / 1000).toFixed(1);
 
   printTrace(r.trace);
+  for (const d of r.dropped_citations ?? []) console.log(`  ignored citations in decision ${d.decision} (no such evidence was read): ${d.evidence_ids.join(", ")}`);
   console.log("─".repeat(72));
   console.log(`  stop: ${r.stop_reason} · loop steps: ${r.steps} · model calls: ${r.usage.model_calls} · completed: ${r.completed}`);
   console.log(`  tokens: ${r.usage.tokens_in} in / ${r.usage.tokens_out} out · cost: ${formatCost(r.usage.cost_usd, "unknown")} · wall: ${wall}s`);

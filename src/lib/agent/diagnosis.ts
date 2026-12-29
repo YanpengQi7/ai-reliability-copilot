@@ -20,3 +20,6 @@ export const DecisionSchema = z.object({
   reason: z.string(),
 });
 export type Decision = z.infer<typeof DecisionSchema>;
+/** Evidence IDs a planner decision (1-based) cited although no such record had been read. */
+export const DroppedCitationSchema = z.object({ decision: z.number().int().positive(), evidence_ids: z.array(z.string()).min(1) });
+export type DroppedCitation = z.infer<typeof DroppedCitationSchema>;

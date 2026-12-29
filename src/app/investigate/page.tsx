@@ -454,7 +454,7 @@ export default function InvestigatePage() {
               <TraceTimeline key={snapshot.runId} trace={result.trace} locale={locale} />
             </div>
 
-            <InvestigationReview key={`review-${snapshot.runId}`} ref={reviewRef} decisions={result.decisions} evidence={result.evidence ?? []} trace={result.trace} diagnosis={result.diagnosis} />
+            <InvestigationReview key={`review-${snapshot.runId}`} ref={reviewRef} decisions={result.decisions} droppedCitations={result.dropped_citations} evidence={result.evidence ?? []} trace={result.trace} diagnosis={result.diagnosis} />
 
             <InvestigationExport key={`export-${snapshot.runId}`} result={result} context={snapshot.context} />
           </div>

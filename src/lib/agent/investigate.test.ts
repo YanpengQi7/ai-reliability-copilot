@@ -15,6 +15,8 @@ const plan = (done = false, query = "") => ({ hypotheses: [], done, tool: "get_m
 function client(decide: (input: Record<string, unknown>) => unknown): InvestigationModel {
   return { async call<T>(schema: z.ZodType<T>, _system: string, prompt: string) { return schema.parse(Object.is(schema, DiagnosisSchema) ? diagnosis : decide(JSON.parse(prompt))); } };
 }
+const fabricated = { ...diagnosis, claims: [{ id: "c1", text: "A private invented measurement", kind: "observed", evidence_ids: ["never-read"] }] };
+const reply = (output: unknown) => ({ output, totalUsage: { inputTokens: 4, outputTokens: 5 } }) as never;
 
 describe("production shared investigator", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -93,11 +95,44 @@ describe("production shared investigator", () => {
     expect(result.evidence?.find(item => item.id === "alert-context")?.text).toContain("Incident: Checkout latency spike");
     expect(result.evidence?.find(item => item.id === "user-context")?.text).toContain("Requests from one region");
   });
-  it("refuses unsupported planner references before another read", async () => {
-    const read = vi.fn();
-    const bad = { ...plan(), hypotheses: [{ hypothesis: "cause", supporting_ids: ["unseen"], refuting_ids: [], missing: "" }] };
-    await expect(investigate({ input: { service: "checkout", raw_context: "" }, adapter: { read }, modelClient: client(() => bad) })).rejects.toThrow(/has not seen/);
-    expect(read).not.toHaveBeenCalled();
+  it("drops planner citations to evidence it has not read, records them and goes on", async () => {
+    const prompts: string[] = [];
+    const read = vi.fn(async () => [e]);
+    // "metric" exists only after the first read, so citing it in the first decision is just as wrong as inventing an ID.
+    const hypotheses = [{ hypothesis: "cause", supporting_ids: ["invented", "alert-context", "metric"], refuting_ids: ["invented"], missing: "" }];
+    const model = client(input => ({ ...plan((input.history as unknown[]).length > 0), hypotheses }));
+    const wrapped: InvestigationModel = { async call(schema, system, prompt, purpose) { prompts.push(prompt); return model.call(schema, system, prompt, purpose); } };
+    const result = await investigate({ input: { service: "checkout", raw_context: "" }, adapter: { read }, modelClient: wrapped, alertAt: at });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ stop_reason: "model_done", validation: "passed", completed: true });
+    expect(result.decisions.map(d => d.hypotheses[0])).toEqual([
+      { hypothesis: "cause", supporting_ids: ["alert-context"], refuting_ids: [], missing: "" },
+      { hypothesis: "cause", supporting_ids: ["alert-context", "metric"], refuting_ids: [], missing: "" },
+    ]);
+    expect(result.dropped_citations).toEqual([{ decision: 1, evidence_ids: ["invented", "metric"] }, { decision: 2, evidence_ids: ["invented"] }]);
+    // Neither the next plan nor the diagnosis may see a dropped citation as support.
+    expect(prompts).toHaveLength(3);
+    expect(prompts.join("\n")).not.toContain("invented");
+    expect(JSON.parse(prompts[1]).hypotheses[0].supporting_ids).toEqual(["alert-context"]);
+  });
+  it("keeps a hypothesis whose only citation was dropped, without any support", async () => {
+    const bad = { ...plan(true), hypotheses: [{ hypothesis: "cause", supporting_ids: ["unseen"], refuting_ids: [], missing: "" }] };
+    const result = await investigate({ input: { service: "checkout", raw_context: "" }, modelClient: client(() => bad) });
+    expect(result.decisions[0].hypotheses).toEqual([{ hypothesis: "cause", supporting_ids: [], refuting_ids: [], missing: "" }]);
+    expect(result.dropped_citations).toEqual([{ decision: 1, evidence_ids: ["unseen"] }]);
+  });
+  it("still withholds a diagnosis that repeats a citation dropped from the plan", async () => {
+    const bad = { ...plan(true), hypotheses: [{ hypothesis: "cause", supporting_ids: ["never-read"], refuting_ids: [], missing: "" }] };
+    vi.mocked(generateText).mockResolvedValueOnce(reply(bad)).mockResolvedValueOnce(reply(fabricated)).mockResolvedValueOnce(reply(fabricated));
+    const result = await investigate({ input: { service: "checkout", raw_context: "" } });
+    expect(result).toMatchObject({ validation: "withheld", completed: false, dropped_citations: [{ decision: 1, evidence_ids: ["never-read"] }] });
+    expect(result.diagnosis.claims).toEqual([]);
+  });
+  it("records no dropped citations when every citation was read", async () => {
+    const good = { ...plan(true), hypotheses: [{ hypothesis: "cause", supporting_ids: ["alert-context"], refuting_ids: [], missing: "" }] };
+    const result = await investigate({ input: { service: "checkout", raw_context: "" }, modelClient: client(() => good) });
+    expect(result.decisions[0].hypotheses).toEqual(good.hypotheses);
+    expect(result.dropped_citations).toEqual([]);
   });
   it("propagates planner failures without generating an unmeasured fallback", async () => {
     const failure = new Error("provider unavailable");
@@ -105,8 +140,6 @@ describe("production shared investigator", () => {
     await expect(investigate({ input: { service: "checkout", raw_context: "" }, modelClient: { call } })).rejects.toBe(failure);
     expect(call).toHaveBeenCalledTimes(1);
   });
-  const fabricated = { ...diagnosis, claims: [{ id: "c1", text: "A private invented measurement", kind: "observed", evidence_ids: ["never-read"] }] };
-  const reply = (output: unknown) => ({ output, totalUsage: { inputTokens: 4, outputTokens: 5 } }) as never;
   it("corrects a rejected diagnosis once, telling the model which checks failed", async () => {
     vi.mocked(generateText).mockResolvedValueOnce(reply(plan(true))).mockResolvedValueOnce(reply(fabricated)).mockResolvedValueOnce(reply(diagnosis));
     const result = await investigate({ input: { service: "checkout", raw_context: "" } });

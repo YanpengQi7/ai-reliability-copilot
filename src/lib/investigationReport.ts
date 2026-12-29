@@ -72,7 +72,7 @@ const LABELS = {
     conclusion: "Diagnosis status", diagnosis: "Diagnosis", summary: "Summary", severity: "Severity", severityReasoning: "Severity reasoning",
     causes: "Root cause hypotheses", hypothesis: "Hypothesis", supporting: "Supporting evidence IDs", refuting: "Contradicting evidence IDs",
     missing: "Missing evidence", next: "Next discriminating check", claims: "Claims and citations", claimKind: "Claim kind",
-    citations: "Evidence IDs", measurement: "Structured measurement", derivation: "Explicit derivation",
+    citations: "Evidence IDs", dropped: "Ignored citations (no such evidence was read)", measurement: "Structured measurement", derivation: "Explicit derivation",
     operation: "Operation", operands: "Operand evidence IDs", value: "Value", unit: "Unit", service: "Service", metric: "Metric", window: "Window",
     mitigation: "Mitigation plan", risk: "Risk", rollback: "Rollback", unresolved: "Unresolved information",
     decisions: "Planner decisions", plannerDone: "Planner done gathering evidence", tool: "Tool", reason: "Reason", query: "Planner query",
@@ -97,7 +97,7 @@ const LABELS = {
     conclusion: "诊断状态", diagnosis: "诊断", summary: "摘要", severity: "严重等级", severityReasoning: "严重等级理由",
     causes: "根因假设", hypothesis: "假设", supporting: "支持证据 ID", refuting: "反驳证据 ID",
     missing: "缺失证据", next: "下一项区分性检查", claims: "事实陈述与引用", claimKind: "陈述类型",
-    citations: "证据 ID", measurement: "结构化测量", derivation: "显式计算",
+    citations: "证据 ID", dropped: "已忽略的引用（当时没有读到这条证据）", measurement: "结构化测量", derivation: "显式计算",
     operation: "运算", operands: "操作数证据 ID", value: "数值", unit: "单位", service: "服务", metric: "指标", window: "时间窗口",
     mitigation: "缓解方案", risk: "风险", rollback: "回滚", unresolved: "未解决的信息",
     decisions: "规划决策", plannerDone: "规划器已结束证据收集", tool: "工具", reason: "原因", query: "规划器查询",
@@ -124,6 +124,8 @@ function reportData(result: unknown, context: InvestigationReportContext, option
   const language = (value: unknown) => choice(value, ["en", "zh"] as const);
   const labels = LABELS[options.locale ?? "en"];
   const telemetrySkipped = choice(source.telemetry_skipped, TELEMETRY_SKIP_REASONS);
+  const droppedCitations = records(source.dropped_citations).map(item => ({ decision: count(item.decision), evidence_ids: strings(item.evidence_ids) }))
+    .filter(item => item.evidence_ids.length);
   const payload = {
     schema_version: 1,
     report_type: "investigation_evidence_report",
@@ -173,6 +175,7 @@ function reportData(result: unknown, context: InvestigationReportContext, option
         hypotheses: records(item.hypotheses).map(h => ({ hypothesis: text(h.hypothesis), supporting_ids: strings(h.supporting_ids), refuting_ids: strings(h.refuting_ids), missing: text(h.missing) })),
         ...(includeRaw ? { query: text(item.query) } : {}),
       })),
+      ...(droppedCitations.length ? { dropped_citations: droppedCitations } : {}),
       trace: records(source.trace).map(item => ({
         index: count(item.index), tool: text(item.tool), status: choice(item.status, ["ok", "empty", "refused", "error"] as const), reason: text(item.reason), latency_ms: finite(item.latency_ms),
         evidence_ids: [...new Set(records(item.evidence).map(e => text(e.id)).filter(Boolean))],
@@ -247,6 +250,8 @@ export function buildInvestigationMarkdown(result: unknown, context: Investigati
     lines.push(`### ${i + 1}. ${oneLine(decision.tool || l.unknown)}`, ""); field(l.plannerDone, decision.done); field(l.reason, decision.reason);
     if ("query" in decision) { detail(l.query); lines.push(fenced(decision.query || ""), ""); }
     for (const h of decision.hypotheses) { field(l.hypothesis, h.hypothesis); field(l.supporting, ids(h.supporting_ids)); field(l.refuting, ids(h.refuting_ids)); field(l.missing, h.missing); }
+    const dropped = (r.dropped_citations ?? []).filter(item => item.decision === i + 1).flatMap(item => item.evidence_ids);
+    if (dropped.length) field(l.dropped, ids(dropped));
   }
   section(l.trace);
   if (!r.trace.length) lines.push(l.none, "");
