@@ -39,6 +39,24 @@ export function hasSupabase() {
   return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
+// Supabase returns at most this many rows per request, without an error, so a
+// total over more rows was silently too low.
+export const DATABASE_PAGE_SIZE = 1_000;
+const MAX_PAGES = 20;
+
+/** Reads every row up to 20,000. `page` must sort by a unique column so that pages do not overlap. */
+export async function readAllRows<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>): Promise<T[]> {
+  const rows: T[] = [];
+  for (let index = 0; index < MAX_PAGES; index++) {
+    const from = index * DATABASE_PAGE_SIZE;
+    const { data, error } = await page(from, from + DATABASE_PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as T[]));
+    if ((data?.length ?? 0) < DATABASE_PAGE_SIZE) break;
+  }
+  return rows;
+}
+
 export async function listIncidents(limit = 50, options: { abortSignal?: AbortSignal } = {}): Promise<IncidentRow[]> {
   if (!hasSupabase()) return [];
   options.abortSignal?.throwIfAborted();

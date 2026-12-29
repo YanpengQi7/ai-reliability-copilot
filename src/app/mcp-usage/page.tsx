@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase";
-import { hasSupabase } from "@/lib/db";
+import { hasSupabase, readAllRows } from "@/lib/db";
 import { Nav } from "@/components/Nav";
 import { getLocale } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/messages";
@@ -39,14 +39,14 @@ export default async function McpUsagePage() {
   // because the whole page is `force-dynamic` and we WANT a fresh wall-clock per request.
   // eslint-disable-next-line react-hooks/purity
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const { data: rows7d, error: usageError } = await sb
+  const rows = await readAllRows<Row>((from, to) => sb
     .from("mcp_tool_calls")
     .select("*")
     .gte("created_at", since)
     .order("created_at", { ascending: false })
-    .abortSignal(databaseSignal);
-  if (usageError) throw usageError;
-  const rows = (rows7d ?? []) as Row[];
+    .order("id")
+    .range(from, to)
+    .abortSignal(databaseSignal));
 
   // Aggregate by tool
   type ToolAgg = { count: number; errors: number; latencySum: number; sizeSum: number; latencyMax: number };

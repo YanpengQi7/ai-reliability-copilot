@@ -31,14 +31,22 @@ type LogPayload = {
   result_size_bytes?: number;
 };
 
-const clientIpStorage = new AsyncLocalStorage<string | null>();
+const requestStorage = new AsyncLocalStorage<{ ip: string | null; writes: Promise<void>[] }>();
 
-export function withClientIp<T>(ip: string | null, fn: () => Promise<T>): Promise<T> {
-  return clientIpStorage.run(ip, fn);
+/** Log writes started inside `fn` are added to `writes`, so the route can keep the process alive until they finish. */
+export function withClientIp<T>(ip: string | null, fn: () => Promise<T>, writes: Promise<void>[] = []): Promise<T> {
+  return requestStorage.run({ ip, writes }, fn);
 }
 
 export function getTelemetryClientIp(): string | null {
-  return clientIpStorage.getStore() ?? null;
+  return requestStorage.getStore()?.ip ?? null;
+}
+
+/** Never delays the tool result. A serverless host freezes the process after the response, which used to lose these rows. */
+function logInBackground(payload: LogPayload): void {
+  if (!hasSupabase()) return;
+  const write = logToolCall(payload);
+  requestStorage.getStore()?.writes.push(write);
 }
 
 export function telemetryClientKey(clientIp: string | null | undefined): string | null {
@@ -94,7 +102,7 @@ export function withTelemetry<TArgs extends object, TResult extends { content: A
     } catch (e) {
       err = safeErrorDetail(e);
       // Re-throw so the SDK surfaces a proper JSON-RPC error to the caller
-      void logToolCall({
+      logInBackground({
         tool_name: toolName,
         ok: false,
         latency_ms: Date.now() - started,
@@ -105,7 +113,7 @@ export function withTelemetry<TArgs extends object, TResult extends { content: A
     }
     const ok = !result.isError;
     const resultSize = estimateSize(result);
-    void logToolCall({
+    logInBackground({
       tool_name: toolName,
       ok,
       latency_ms: Date.now() - started,

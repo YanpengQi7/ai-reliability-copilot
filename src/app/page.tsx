@@ -61,9 +61,13 @@ export default function Home() {
     schema: AnalysisSchema,
     fetch: capturingFetch,
     onFinish: async ({ object }) => {
-      if (!object) return;
       const submittedInput = submittedInputRef.current;
       if (!submittedInput) return;
+      if (!object) {
+        // The stream ended, but a section is missing or cut off.
+        setSaveError(t("home.incompleteAnswer"));
+        return;
+      }
       const latencyMs = Date.now() - startedRef.current;
       setCompletedReport({
         // This key is memory-only, so a fresh per-page run counter also works

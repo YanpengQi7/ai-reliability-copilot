@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ supabaseAdmin: vi.fn() }));
 
 vi.mock("./supabase", () => ({ supabaseAdmin: mocks.supabaseAdmin }));
 
-import { getAnalysis, getIncident, getIncidentWithAnalyses, listIncidents } from "./db";
+import { DATABASE_PAGE_SIZE, getAnalysis, getIncident, getIncidentWithAnalyses, listIncidents, readAllRows } from "./db";
 
 const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -193,5 +193,21 @@ describe("getAnalysis", () => {
 
     await expect(getAnalysis(analysis.id, { abortSignal: signal })).resolves.toEqual(analysis);
     expect(abortSignal).toHaveBeenCalledWith(signal);
+  });
+});
+
+describe("readAllRows", () => {
+  const table = Array.from({ length: DATABASE_PAGE_SIZE * 2 + 5 }, (_, id) => ({ id }));
+
+  it("reads past the row limit of one request", async () => {
+    const page = vi.fn(async (from: number, to: number) => ({ data: table.slice(from, to + 1), error: null }));
+    await expect(readAllRows(page)).resolves.toEqual(table);
+    expect(page).toHaveBeenCalledTimes(3);
+  });
+
+  it("fails when any page fails, rather than returning a partial total", async () => {
+    const error = new Error("database unavailable");
+    const page = async (from: number, to: number) => from === 0 ? { data: table.slice(from, to + 1), error: null } : { data: null, error };
+    await expect(readAllRows(page)).rejects.toBe(error);
   });
 });
