@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { supabaseAdmin } from "./supabase";
 import { hasSupabase } from "./db";
 import { embed, embedMany, embeddingForDatabase, hasEmbeddingProvider } from "./embeddings";
+import { databaseText } from "./incidentRecord";
 import { scanForSecrets } from "./secretScan";
 
 export type KbKind = "runbook" | "postmortem" | "service" | "architecture" | "other";
@@ -117,7 +118,7 @@ export async function ingestDocument(input: {
   }
 
   // Embed before touching the stored document, so it stays searchable meanwhile.
-  const chunks = chunkMarkdown(input.raw_text);
+  const chunks = chunkMarkdown(input.raw_text).map(databaseText);
   const embeddings = await embedMany(chunks);
 
   // Upsert document. The real hash follows once the chunks are stored.
@@ -130,7 +131,7 @@ export async function ingestDocument(input: {
         kind: input.kind,
         title: input.title ?? null,
         content_hash: `pending:${hash}`,
-        raw_text: input.raw_text,
+        raw_text: databaseText(input.raw_text),
         updated_at: new Date().toISOString(),
       },
       { onConflict: "source_path" }

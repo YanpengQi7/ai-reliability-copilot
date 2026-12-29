@@ -12,6 +12,9 @@ export const INPUT_LIMITS = {
   analysisRequestBytes: ANALYSIS_REQUEST_BYTES,
   // Saving carries the same incident input plus the completed report and usage.
   analysisSaveBytes: ANALYSIS_REQUEST_BYTES + 512_000,
+  // Provider payloads carry far more than the parser keeps: a Sentry event with
+  // its stack frames is often over 100 KB. The kept text is cut to rawContext.
+  webhookBytes: 1_000_000,
   imagePayload: 8_000_000,
   imageFileBytes: 5_000_000,
   smallJson: 16_384,

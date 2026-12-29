@@ -154,3 +154,50 @@ describe("tryParseAlert — Sentry", () => {
     ]);
   });
 });
+
+describe("tryParseAlert — follow-ups of an alert that was already sent", () => {
+  const followUp = (payload: object) => tryParseAlert(JSON.stringify(payload))?.follow_up;
+
+  it.each(["Recovered", "Warn Recovered", "Re-Triggered", "Re-No Data", "Re-Warn", "Renotify"])("Datadog %s", (alert_transition) => {
+    expect(followUp({ alert_id: "1", alert_transition })).toBe(alert_transition);
+  });
+  it.each(["Triggered", "Warn", "No Data", undefined])("a new Datadog alert: %s", (alert_transition) => {
+    expect(followUp({ alert_id: "1", alert_transition })).toBeUndefined();
+  });
+
+  const pagerduty = (event_type: string) => ({ event: { event_type, data: { type: "incident", title: "DB down", service: { summary: "db" } } } });
+  it.each(["incident.acknowledged", "incident.resolved", "incident.annotated", "incident.priority_updated"])("PagerDuty %s", (type) => {
+    expect(followUp(pagerduty(type))).toBe(type);
+    expect(followUp({ messages: [{ event: type, incident: { title: "DB down" } }] })).toBe(type);
+  });
+  it.each(["incident.triggered", "incident.reopened"])("a new PagerDuty alert: %s", (type) => {
+    expect(followUp(pagerduty(type))).toBeUndefined();
+  });
+
+  it.each(["resolved", "assigned", "archived"])("Sentry issue %s", (action) => {
+    expect(followUp({ action, data: { issue: { title: "TypeError" } } })).toBe(`issue ${action}`);
+  });
+  it("new Sentry issues and alert rules", () => {
+    for (const action of ["created", "unresolved"]) expect(followUp({ action, data: { issue: { title: "TypeError" } } })).toBeUndefined();
+    expect(followUp({ action: "triggered", data: { event: { title: "TypeError" } } })).toBeUndefined();
+  });
+});
+
+describe("tryParseAlert — Sentry stack trace", () => {
+  const parse = (exception: unknown) => tryParseAlert(JSON.stringify({ action: "triggered", data: { event: { title: "TypeError", exception } } }))?.raw_context;
+
+  it("lists the project's own frames, innermost first", () => {
+    const frames = [
+      { filename: "server.js", function: "listen", lineno: 1, in_app: false },
+      { filename: "checkout.ts", function: "handler", lineno: 40, in_app: true },
+      { filename: "stripe.ts", function: "charge", lineno: 12, in_app: true },
+      { filename: "node:net", function: "connect", in_app: false },
+    ];
+    expect(parse({ values: [{ stacktrace: { frames: [] } }, { stacktrace: { frames } }] })).toBe(
+      "Stack (most recent call first):\n  at charge (stripe.ts:12)\n  at handler (checkout.ts:40)");
+  });
+
+  it("ignores a trace it cannot read", () => {
+    for (const exception of [null, "x", { values: "x" }, { values: [null] }, { values: [{ stacktrace: { frames: [null] } }] }]) expect(parse(exception)).toBe("");
+  });
+});

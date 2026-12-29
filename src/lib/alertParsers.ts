@@ -14,6 +14,8 @@ export type ParsedAlert = {
   service?: string;
   symptoms?: string;
   raw_context: string;
+  /** Set when the payload reports progress on an alert that was already sent, such as a recovery or an acknowledgement. */
+  follow_up?: string;
 };
 
 type Parser = {
@@ -52,6 +54,7 @@ const datadog: Parser = {
     const envTag = tagValue("env");
 
     const lines: string[] = [];
+    const transition = String(o.alert_transition ?? "").trim();
     if (o.alert_status) lines.push(`Status: ${o.alert_status}${o.alert_transition ? ` (${o.alert_transition})` : ""}`);
     if (o.alert_priority) lines.push(`Datadog priority: ${o.alert_priority}`);
     if (o.alert_query) lines.push(`Query: ${o.alert_query}`);
@@ -70,6 +73,8 @@ const datadog: Parser = {
       service: serviceTag,
       symptoms: typeof o.alert_title === "string" ? o.alert_title : (typeof o.alert_metric === "string" ? `Metric ${o.alert_metric} alerting` : undefined),
       raw_context: lines.filter(Boolean).join("\n"),
+      // "Recovered", and repeats such as "Re-Triggered" and "Renotify".
+      follow_up: /recovered|^re-|^renotify/i.test(transition) ? transition : undefined,
     };
   },
 };
@@ -99,6 +104,7 @@ const pagerduty: Parser = {
       ? (o as { messages: Array<Record<string, unknown>> }).messages[0]
       : undefined;
     const event = (msg ?? (o.event as Record<string, unknown> | undefined) ?? o) as Record<string, unknown>;
+    const eventType = [event.event_type, event.event].find((type): type is string => typeof type === "string");
     const data = (event.data as Record<string, unknown> | undefined) ?? event;
     const incident = (data.incident as Record<string, unknown> | undefined) ?? (o.incident as Record<string, unknown> | undefined) ?? data;
 
@@ -125,6 +131,8 @@ const pagerduty: Parser = {
       service,
       symptoms: title,
       raw_context: lines.filter(Boolean).join("\n"),
+      // One incident sends an event for every acknowledgement, note and status change.
+      follow_up: eventType && !/^incident\.(?:trigger(?:ed)?|reopened)$/.test(eventType) ? eventType : undefined,
     };
   },
 };
@@ -136,7 +144,21 @@ const pagerduty: Parser = {
 //     lastSeen, permalink, environment, ...} }, installation, actor }
 // Alert rules send the event instead of the issue:
 //   { action: "triggered", data: { event: { title, level, culprit, metadata,
-//     datetime, environment, release, url, web_url, project: <number> }, triggered_rule } }
+//     datetime, environment, release, url, web_url, project: <number>,
+//     exception: { values: [{ stacktrace: { frames } }] } }, triggered_rule } }
+const MAX_STACK_FRAMES = 8;
+
+/** Sentry lists causes oldest first and calls outermost first, so both are read from the end. */
+function sentryStack(event: Record<string, unknown>): string[] {
+  const values = (event.exception as { values?: unknown } | undefined)?.values;
+  const last = Array.isArray(values) ? values.at(-1) as { stacktrace?: { frames?: unknown } } | undefined : undefined;
+  if (!Array.isArray(last?.stacktrace?.frames)) return [];
+  const frames = last.stacktrace.frames.filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === "object");
+  const own = frames.filter((f) => f.in_app === true);
+  return (own.length ? own : frames).slice(-MAX_STACK_FRAMES).reverse()
+    .map((f) => `  at ${f.function ?? "?"} (${f.filename ?? f.module ?? "?"}${f.lineno ? `:${f.lineno}` : ""})`);
+}
+
 const sentry: Parser = {
   source: "sentry",
   detect(j) {
@@ -178,6 +200,9 @@ const sentry: Parser = {
     if (meta.type || meta.value) lines.push(`Error: ${meta.type ?? ""}${meta.type && meta.value ? " — " : ""}${meta.value ?? ""}`);
     if (meta.filename) lines.push(`Filename: ${meta.filename}`);
     if (link) lines.push(`Link: ${link}`);
+    const stack = sentryStack(event);
+    if (stack.length) lines.push(`Stack (most recent call first):\n${stack.join("\n")}`);
+    const action = typeof o.action === "string" ? o.action : "";
 
     return {
       source: "sentry",
@@ -185,6 +210,7 @@ const sentry: Parser = {
       service: projectName,
       symptoms: title,
       raw_context: lines.filter(Boolean).join("\n"),
+      follow_up: data.issue && ["resolved", "assigned", "archived", "ignored"].includes(action) ? `issue ${action}` : undefined,
     };
   },
 };

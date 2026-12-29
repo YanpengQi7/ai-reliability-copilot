@@ -215,6 +215,9 @@ Authorization: Bearer <TOKEN>
 - 自动 parser 识别 Datadog / PagerDuty / Sentry payload（任何 JSON 都接，识别不出来就当 raw text）
 - **fast ACK**：< 100ms 返回 `{ status: "accepted", incident_id, url }`
 - **后台**：跑 KB 检索 + LLM 分析 + embedding，~15s 完成
+- **后续通知不重复分析**：恢复（Datadog `Recovered`、PagerDuty `incident.resolved`、Sentry `resolved`）、确认、重复提醒等会返回 200 `{ status: "ignored" }`，不建 incident、不花模型费用。确实要分析时加请求头 `X-Copilot-Force: true`
+- payload 上限 1 MB；分析时保留解析后的前 50,000 个字符
+- 模型返回的格式不完整时会自动重试一次
 - 失败也会写一条 "Background analysis failed: ..." 的 placeholder analysis，方便排查
 - 配上 Slack：alerter 用 webhook 同时发 Slack（with 这个 url）→ thread 里点开就有完整分析
 

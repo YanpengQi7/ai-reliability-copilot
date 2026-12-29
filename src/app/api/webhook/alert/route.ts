@@ -17,16 +17,19 @@
 //   respond 202 with the incident URL, then run the LLM analysis in the
 //   background via `after()`. The alerter sees a quick green check; the
 //   analysis appears at the URL within ~15s.
+//
+// Follow-ups (recoveries, acknowledgements, repeats) of an alert that was
+// already sent are answered with 200 { status: "ignored" }: they would open a
+// second incident and pay for an analysis of a problem that is known or over.
+// Send X-Copilot-Force: true to analyze one anyway, as the CLI does.
 
 import { NextResponse, after } from "next/server";
-import { generateObject } from "ai";
-import { AnalysisSchema } from "@/lib/schema";
-import { analysisModel, analysisModelSpec, modelConfigProblem, modelName } from "@/lib/ai";
+import { generateAnalysis } from "@/lib/generateAnalysis";
+import { analysisModelSpec, modelConfigProblem, modelName } from "@/lib/ai";
 import { getSystemPrompt, buildUserPrompt, DEFAULT_PROMPT_VERSION } from "@/lib/prompts";
 import { supabaseAdmin } from "@/lib/supabase";
 import { hasSupabase } from "@/lib/db";
-import { tryParseAlert } from "@/lib/alertParsers";
-import { calcCost, normalizeUsage } from "@/lib/cost";
+import { tryParseAlert, type ParsedAlert } from "@/lib/alertParsers";
 import { embed, embeddingForDatabase, buildSignature } from "@/lib/embeddings";
 import { retrieveContext, formatChunksForPrompt, recordRetrievedChunks } from "@/lib/kb";
 import { rateLimit, clientKey, withRateLimitHeaders } from "@/lib/rateLimit";
@@ -56,6 +59,17 @@ function checkAuth(req: Request): boolean {
   return secureTokenEqual(new URL(req.url).searchParams.get("secret"), required);
 }
 
+const CUT_NOTICE = "\n… [cut: the payload was longer than an analysis can use]";
+
+/** Redact before cutting: half a credential no longer matches its pattern. */
+function limitAlert(alert: ParsedAlert): ParsedAlert {
+  const safe = redactSensitiveValue(alert);
+  const short = (value: unknown) => typeof value === "string" ? value.slice(0, INPUT_LIMITS.shortText) : undefined;
+  const raw_context = safe.raw_context.length <= INPUT_LIMITS.rawContext ? safe.raw_context
+    : safe.raw_context.slice(0, INPUT_LIMITS.rawContext - CUT_NOTICE.length) + CUT_NOTICE;
+  return { ...safe, title: short(safe.title), service: short(safe.service), symptoms: short(safe.symptoms), raw_context };
+}
+
 export async function POST(req: Request) {
   const ctx = createRequestContext(req, "webhook_alert");
   if (machineEndpointNeedsSecret(process.env.WEBHOOK_SECRET)) {
@@ -76,7 +90,7 @@ export async function POST(req: Request) {
   if (configProblem) {
     return ctx.response(apiError(503, configProblem.code, configProblem.message, { requestId: ctx.requestId }));
   }
-  const bodyResult = await readTextBody(req, INPUT_LIMITS.rawContext);
+  const bodyResult = await readTextBody(req, INPUT_LIMITS.webhookBytes);
   if (!bodyResult.ok) {
     return ctx.response(apiError(413, "PAYLOAD_TOO_LARGE", "Webhook payload is too large.", { requestId: ctx.requestId }));
   }
@@ -85,13 +99,15 @@ export async function POST(req: Request) {
     return ctx.response(apiError(400, "EMPTY_BODY", "Webhook body empty", { requestId: ctx.requestId }));
   }
 
-  const parsed = redactSensitiveValue(tryParseAlert(bodyText) ?? {
-    source: "raw" as const,
-    title: undefined,
-    service: undefined,
-    symptoms: undefined,
-    raw_context: bodyText.slice(0, 8000), // truncate hostile / huge payloads
-  });
+  const parsed = limitAlert(tryParseAlert(bodyText) ?? { source: "raw", raw_context: bodyText });
+  if (parsed.follow_up && req.headers.get("x-copilot-force") !== "true") {
+    return ctx.response(NextResponse.json({
+      status: "ignored",
+      source: parsed.source,
+      event: parsed.follow_up,
+      message: "This reports progress on an alert that was already sent, so no new analysis was started.",
+    }), { source: parsed.source, follow_up: parsed.follow_up });
+  }
 
   const sb = supabaseAdmin();
 
@@ -136,9 +152,8 @@ export async function POST(req: Request) {
       const internal_context = formatChunksForPrompt(retrieved.chunks);
 
       const started = Date.now();
-      const { object, usage } = await generateObject({
-        model: analysisModel(spec),
-        schema: AnalysisSchema,
+      const { analysis, attempts, usage } = await generateAnalysis({
+        spec,
         system: getSystemPrompt(DEFAULT_PROMPT_VERSION),
         prompt: buildUserPrompt({
           service: parsed.service,
@@ -147,23 +162,20 @@ export async function POST(req: Request) {
           language: "en",
           internal_context,
         }),
-        temperature: 0.2,
         abortSignal: deadline.signal,
       });
       const latency_ms = Date.now() - started;
-      const { tokens_in, tokens_out } = normalizeUsage(usage);
-      const cost_usd = calcCost(modelName(spec), tokens_in, tokens_out);
 
       const analysisDeadline = createDatabaseDeadline();
       const { data: anaRow, error: e2 } = await sb.from("analyses").insert(
         buildAnalysisRecord({
           incidentId: inc.id,
-          analysis: object,
+          analysis,
           model: modelName(spec),
           promptVersion: DEFAULT_PROMPT_VERSION,
           outputLanguage: "en",
           latencyMs: latency_ms,
-          usage: { tokens_in, tokens_out, cost_usd },
+          usage,
         }),
       ).select("id").abortSignal(analysisDeadline.signal).single();
       if (e2 || !anaRow) {
@@ -185,8 +197,8 @@ export async function POST(req: Request) {
           title: parsed.title,
           service: parsed.service,
           symptoms: parsed.symptoms,
-          summary: object.summary,
-          severity: object.severity,
+          summary: analysis.summary,
+          severity: analysis.severity,
         });
         const embedding = await embed(signature, deadline.signal);
         const signatureDeadline = createDatabaseDeadline();
@@ -211,8 +223,9 @@ export async function POST(req: Request) {
         incident_id: inc.id,
         analysis_id: anaRow.id,
         latency_ms,
-        tokens_in,
-        tokens_out,
+        attempts,
+        tokens_in: usage.tokens_in,
+        tokens_out: usage.tokens_out,
       });
     } catch (err) {
       ctx.log("error", "webhook_background_failed", {

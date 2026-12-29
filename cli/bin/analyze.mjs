@@ -57,6 +57,7 @@ const submit = await fetch(webhookUrl, {
   method: "POST",
   headers: {
     "content-type": "text/plain",
+    "x-copilot-force": "true", // a person asked, so analyze recoveries and repeats too
     ...(secret ? { authorization: `Bearer ${secret}` } : {}),
   },
   body,
