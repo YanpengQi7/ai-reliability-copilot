@@ -1,0 +1,31 @@
+# Two real vLLM servers (CPU build, small model) for kind-vllm.sh. VERSION is filled in there.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: vllm }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: vllm } }
+  template:
+    metadata: { labels: { app: vllm } }
+    spec:
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai-cpu:VERSION-x86_64
+          args: [facebook/opt-125m, --served-model-name, m, --max-num-seqs, "1", --dtype, float32, --enforce-eager]
+          env:
+            - { name: VLLM_CPU_KVCACHE_SPACE, value: "1" }
+            - { name: VLLM_CPU_OMP_THREADS_BIND, value: nobind }
+            - { name: OMP_NUM_THREADS, value: "2" }
+          ports: [{ containerPort: 8000 }]
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 180 }
+          # A stuck engine makes its pod "not ready", so the Service stops sending requests to it.
+          readinessProbe: { httpGet: { path: "/health_generate?timeout_s=5", port: 8000 }, timeoutSeconds: 8, failureThreshold: 2 }
+          volumeMounts: [{ name: shm, mountPath: /dev/shm }]
+      volumes:
+        - { name: shm, emptyDir: { medium: Memory, sizeLimit: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+# Not named "vllm": Kubernetes would then set VLLM_PORT in every pod, and vLLM reads that variable itself.
+metadata: { name: model }
+spec: { selector: { app: vllm }, ports: [{ port: 8000 }] }

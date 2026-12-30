@@ -35,7 +35,7 @@ Seen
 
 That is the start of the output for a real vLLM 0.36.0 server whose engine was frozen on purpose.
 
-It also tells you when a server is overloaded, asleep, frozen or down, what it saw, and what to do next. It is [one file](./cli/bin/vllm.mjs), and it only sends GET requests unless you add `--one-token` for a vLLM before 0.35.0. [How it was tested, and what it cannot see](./docs/vllm.md).
+It also tells you when a server is overloaded, asleep, frozen or down, what it saw, and what to do next. It is [one file](./cli/bin/vllm.mjs), and it only sends GET requests unless you add `--one-token` for a vLLM before 0.35.0. No Node.js on the server? There are [commands for Docker and Kubernetes](./docs/vllm.md#in-docker-or-kubernetes-without-nodejs), and a CronJob that checks every pod. [How it was tested, and what it cannot see](./docs/vllm.md#limits-and-tests).
 
 ## Does it find the cause?
 

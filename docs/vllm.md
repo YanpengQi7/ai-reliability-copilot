@@ -23,6 +23,43 @@ Give it the address of a server, not of a gateway in front of several. You can n
 | `SERVER NOT ANSWERING`, `SERVER DOWN` | nothing answers, or the connection is refused | 2 |
 | `UNKNOWN`, `UNREACHABLE`, `NOT VLLM` | not enough to decide | 4 |
 
+### In Docker or Kubernetes, without Node.js
+
+Download `vllm.mjs` as above. These commands run it in a small `node:22-alpine` container, next to vLLM.
+
+**Docker.** Replace `vllm` with the name of your container:
+
+<!-- tested: docker -->
+```bash
+docker run --rm -i --network container:vllm node:22-alpine \
+  node --input-type=module - http://localhost:8000 < vllm.mjs
+```
+
+**Kubernetes, once.** Replace `model` with the name of your Service, and 8000 with the port of the pods:
+
+<!-- tested: one-off pod -->
+```bash
+kubectl run vllm-check --rm -i --restart=Never --image=node:22-alpine -- \
+  node --input-type=module - $(kubectl get endpointslices -l kubernetes.io/service-name=model \
+    -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}:8000 {end}') < vllm.mjs
+```
+
+It checks each pod behind the Service on its own, also the pods that are not ready. A check through the Service would reach only one of them, and never a pod that is not ready. `kubectl get pods -o wide` shows which pod has which address.
+
+**Kubernetes, every 5 minutes.** [`deploy/vllm-check.yaml`](../deploy/vllm-check.yaml) is a CronJob. It finds the pods through DNS, so it needs no access to the Kubernetes API. Set its selector and port first.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/YanpengQi7/ai-reliability-copilot/main/deploy/vllm-check.yaml
+kubectl create configmap vllm-check --from-file=vllm.mjs
+kubectl apply -f vllm-check.yaml
+```
+
+When a check finds a problem or cannot decide, its Job fails, and `kubectl describe pod` shows the result. Nothing sends you a message by itself: let your monitoring watch for failed Jobs.
+
+**In a script or CI.** Use the exit code: 0 no problem, 1 wrong options, 2 a problem, 4 cannot decide. With several servers, 2 wins over 4. All commands above pass it on. `--json` prints the result for a program.
+
+### Limits and tests
+
 **Before vLLM 0.35.0** there is no `/health_generate`. Then an idle server and a stuck one look the same from outside, and the check says `UNKNOWN`. Add `--one-token` to ask for one real token. Set `VLLM_API_KEY` if the server needs a key.
 
 **How it was tested.** The [Real vLLM workflow](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/vllm.yml) starts vLLM 0.36.0 and 0.34.0 (CPU build, `facebook/opt-125m`), freezes the engine or the whole server, overloads it and stops it, and compares every verdict. The rules also give the expected answer on ten [recordings](https://github.com/YanpengQi7/inference-outage-lab/tree/main/slo/recorded) of a real vLLM 0.35.0 server. The rules were written after those recordings were known, so that is a regression test, not a blind result.

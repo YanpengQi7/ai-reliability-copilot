@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { judge, readMetrics, serverUrl } from "../bin/vllm.mjs";
+import { everyAddress, judge, readMetrics, serverUrl } from "../bin/vllm.mjs";
 
 const servers: Server[] = [];
 afterEach(() => { for (const server of servers.splice(0)) { server.close(); server.closeAllConnections(); } });
@@ -143,6 +143,25 @@ describe("sre vllm", () => {
   });
   it("runs as a single file, without the rest of the package", async () => {
     expect(await sre([await serve(vllm({})), ...QUICK], {}, ["cli/bin/vllm.mjs"])).toMatchObject({ code: 0, err: "" });
+  });
+  it("runs from standard input, as in a container that only has Node.js", async () => {
+    const url = await serve(vllm({}));
+    const result = await new Promise(done => {
+      const child = spawn(process.execPath, ["--input-type=module", "-", url, ...QUICK]);
+      let out = "";
+      child.stdout.on("data", d => { out += d; });
+      child.on("close", code => done({ code, out }));
+      child.stdin.end(readFileSync("cli/bin/vllm.mjs"));
+    });
+    expect(result).toMatchObject({ code: 0, out: expect.stringMatching(/^NO PROBLEM FOUND/) });
+  });
+  it("checks every address of a name", async () => {
+    const find = (async () => [{ address: "10.0.0.2", family: 4 }, { address: "10.0.0.1", family: 4 }, { address: "10.0.0.1", family: 4 }, { address: "fd00::1", family: 6 }]) as unknown as Parameters<typeof everyAddress>[1];
+    expect(await everyAddress("http://pods:8000", find)).toEqual(["http://10.0.0.1:8000", "http://10.0.0.2:8000", "http://[fd00::1]:8000"]);
+    await expect(everyAddress("https://pods", find)).rejects.toThrow("only with http");
+    const port = (await serve(vllm({}))).split(":").at(-1);
+    expect(await sre([`http://127.0.0.1:${port}`, "--every-address", ...QUICK])).toMatchObject({ code: 0 });
+    expect(await sre(["http://no-such-name.invalid", "--every-address", ...QUICK])).toMatchObject({ code: 4, out: expect.stringMatching(/^UNREACHABLE/) });
   });
   it("does not let a server send control sequences to the terminal", async () => {
     const { out } = await sre([await serve(vllm({ generate: () => [503, { reason: "probe_failed", message: "\u001b[2Jx" }] })), ...QUICK]);

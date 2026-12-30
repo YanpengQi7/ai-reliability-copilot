@@ -5,7 +5,9 @@
 // config file or npm package is needed, so this file also runs on its own:
 //
 //   node vllm.mjs http://localhost:8000
+//   node --input-type=module - http://localhost:8000 < vllm.mjs
 
+import { lookup } from "node:dns/promises";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -26,6 +28,8 @@ Options:
   --interval <s>   shortest time between the two /metrics reads (default: 5)
   --one-token      also request one token. For vLLM before 0.35.0, which has no
                    /health_generate. A stuck engine keeps this request
+  --every-address  check every address that the name stands for, for example
+                   every pod behind a headless Kubernetes Service
   --json           print the result as JSON
 
 Environment:
@@ -172,6 +176,18 @@ export function serverUrl(input) {
   return url.origin + url.pathname.replace(/\/(v1|metrics|health|health_generate)?\/*$/, "");
 }
 
+/** One URL for each address of the name, or the URL itself when there is nothing to look up. */
+export async function everyAddress(server, find = lookup) {
+  const url = new URL(server);
+  if (url.protocol === "https:") throw new Error("--every-address works only with http, because a certificate is made for the name.");
+  const found = await find(url.hostname.replace(/^\[|\]$/g, ""), { all: true }).catch(() => []);
+  if (!found.length) return [server]; // check() then reports it as unreachable
+  return [...new Set(found.map(({ address, family }) => {
+    url.hostname = family === 6 ? `[${address}]` : address;
+    return serverUrl(url.href);
+  }))].sort();
+}
+
 /** What the server sent must not be able to control the terminal. */
 const printable = (text) => text.replace(/[^\P{Cc}\n]/gu, "");
 
@@ -198,7 +214,7 @@ export async function run(args) {
   let values, servers, seconds;
   try {
     let positionals;
-    ({ values, positionals } = parseArgs({ args, strict: true, allowPositionals: true, options: { timeout: { type: "string", default: "20" }, interval: { type: "string", default: "5" }, "one-token": { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
+    ({ values, positionals } = parseArgs({ args, strict: true, allowPositionals: true, options: { timeout: { type: "string", default: "20" }, interval: { type: "string", default: "5" }, "one-token": { type: "boolean" }, "every-address": { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
     if (values.help) { process.stdout.write(HELP); return 0; }
     if (!positionals.length) throw new Error("Give the address of a vLLM server, for example http://localhost:8000.");
     servers = [...new Set(positionals.map(serverUrl))];
@@ -208,6 +224,7 @@ export async function run(args) {
       return value;
     };
     seconds = { timeout: seconds("timeout"), interval: seconds("interval") };
+    if (values["every-address"]) servers = [...new Set((await Promise.all(servers.map(server => everyAddress(server)))).flat())];
   } catch (error) {
     console.error(`error: ${error.message}\n       Run \`sre vllm --help\` for usage.`);
     return 1;
@@ -219,4 +236,5 @@ export async function run(args) {
   return exits.includes(2) ? 2 : exits.includes(4) ? 4 : 0;
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await run(process.argv.slice(2));
+// "-" is what Node.js calls a script that comes from standard input.
+if (process.argv[1] === "-" || (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))) process.exitCode = await run(process.argv.slice(2));

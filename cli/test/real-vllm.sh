@@ -2,6 +2,8 @@
 # Runs `sre vllm` against a real vLLM server in Docker, breaks the server in
 # several ways, and compares each verdict. Used by .github/workflows/vllm.yml.
 # It needs Linux, Docker, sudo and Node.js, but no GPU.
+# DOCTOR=0.10.0 also prints what that version of vLLM Doctor says about each
+# state, from /metrics and from a Prometheus server that has seen it for 75 s.
 #
 #   cli/test/real-vllm.sh v0.36.0
 set -euo pipefail
@@ -17,12 +19,24 @@ expect() { # name, verdict, exit code, options
   out=$(node "$here/bin/vllm.mjs" "$url" "$@") || got=$?
   printf '\n=== %s\n%s\n(exit code %s)\n' "$name" "$out" "$got"
   if [[ $out != "$verdict  "* || $got != "$code" ]]; then echo "::error::$name: expected $verdict and exit code $code"; failed=1; fi
+  if [[ ${DOCTOR:-} ]]; then doctor "$name" "$url/metrics"; sleep 75; doctor "$name, from Prometheus" http://127.0.0.1:9090 --since 1m; fi
 }
-ask_long() { # 6 long answers at once; the server runs one at a time
-  for _ in 1 2 3 4 5 6; do
-    curl -s -m 600 "$url/v1/completions" -H 'content-type: application/json' -o /dev/null \
-      -d '{"model":"m","prompt":"Once upon a time","max_tokens":1500,"ignore_eos":true}' &
-  done
+doctor() {
+  local name=$1 code=0; shift
+  printf '\n--- vLLM Doctor: %s\n' "$name"
+  docker run --rm --network host "ghcr.io/vllm-doctor/vllm-doctor:$DOCTOR" diagnose "$@" --verbose 2>&1 || code=$?
+  echo "(exit code $code)"
+}
+prometheus() {
+  printf 'global: {scrape_interval: 5s, scrape_timeout: 4s}\nscrape_configs: [{job_name: vllm, static_configs: [{targets: ["127.0.0.1:8000"]}]}]\n' > "${TMPDIR:-/tmp}/prometheus.yml"
+  docker run -d --name prometheus --network host -v "${TMPDIR:-/tmp}/prometheus.yml:/etc/prometheus/prometheus.yml:ro" prom/prometheus >/dev/null
+}
+ask_one() {
+  curl -s -m 600 "$url/v1/completions" -H 'content-type: application/json' -o /dev/null \
+    -d '{"model":"m","prompt":"Once upon a time","max_tokens":'"$1"',"ignore_eos":true}'
+}
+ask_long() { # 12 long answers at once; the server runs one at a time
+  for _ in $(seq 12); do ask_one 1500 & done
   for _ in $(seq 60); do curl -s "$url/metrics" | grep -qE '^vllm:num_requests_waiting\{.* [1-9]' && return; sleep 1; done
   echo "the server never had a queue" >&2; exit 1
 }
@@ -37,6 +51,7 @@ start() {
 
 failed=0
 start
+if [[ ${DOCTOR:-} ]]; then prometheus; fi
 echo "vLLM $(curl -s "$url/version")"
 if [[ $old ]]; then
   expect "healthy, idle" "UNKNOWN" 4
@@ -51,6 +66,12 @@ else
 fi
 thaw EngineCore
 expect "thawed again" "NO PROBLEM FOUND" 0 --one-token --timeout 90
+docker_check=$(sed -n '/<!-- tested: docker -->/,/^```$/p' "$here/../docs/vllm.md" | sed '1,2d;$d')
+echo; echo "=== the Docker command from docs/vllm.md"
+out=$(cd "$here/bin" && bash -c "$docker_check" 2>&1) || true; echo "$out"
+grep -q "^$([[ $old ]] && echo UNKNOWN || echo "NO PROBLEM FOUND")  " <<<"$out" || { echo "::error::unexpected result"; failed=1; }
+(for _ in 1 2 3 4; do ask_one 1500; done) & sleep 2
+expect "one long answer, nothing waits" "NO PROBLEM FOUND" 0
 ask_long
 expect "more requests than it can run" "OVERLOAD" 2
 freeze EngineCore

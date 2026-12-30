@@ -1,0 +1,54 @@
+# Checks every vLLM pod every 5 minutes. A Job fails when a check finds a problem.
+# Before you apply it:
+#   1. Set the selector and the port of the Service to those of your vLLM pods.
+#   2. kubectl create configmap vllm-check --from-file=vllm.mjs
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-check-pods
+spec:
+  clusterIP: None # the name then stands for the address of every pod
+  publishNotReadyAddresses: true # a stuck pod is often not ready, and it must be checked too
+  selector:
+    app: vllm
+  ports:
+    - port: 8000
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vllm-check
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0 # a failed check is a result, so do not run it again
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: check
+              image: node:22-alpine
+              args: [node, /check/vllm.mjs, "http://vllm-check-pods:8000", --every-address]
+              terminationMessagePolicy: FallbackToLogsOnError # shows the result in `kubectl describe pod`
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: check, mountPath: /check, readOnly: true }
+          volumes:
+            - name: check
+              configMap: { name: vllm-check }

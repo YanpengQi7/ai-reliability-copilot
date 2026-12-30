@@ -4,8 +4,12 @@ name: Real vLLM
 on:
   push:
     branches: [main]
-    paths: [cli/bin/vllm.mjs, cli/test/real-vllm.sh, .github/workflows/vllm.yml]
+    paths: [cli/bin/vllm.mjs, cli/test/real-vllm.sh, cli/test/kind-vllm.*, deploy/vllm-check.yaml, docs/vllm.md, .github/workflows/vllm.yml]
   workflow_dispatch:
+    inputs:
+      doctor:
+        description: Also show what vLLM Doctor says about each state
+        type: boolean
 
 permissions:
   contents: read
@@ -25,5 +29,16 @@ jobs:
         with:
           node-version: '22'
       - run: cli/test/real-vllm.sh ${{ matrix.version }}
+        env:
+          DOCTOR: ${{ inputs.doctor && '0.10.0' || '' }}
       - if: failure()
         run: docker logs vllm 2>&1 | tail -100 || true
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: cli/test/kind-vllm.sh v0.36.0
+      - if: failure()
+        run: kubectl get pods -o wide; kubectl describe pods; kubectl logs -l app=vllm --tail=50 --prefix || true
