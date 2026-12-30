@@ -154,7 +154,7 @@ Hosted production and preview deployments require `MCP_AUTH_TOKEN` unless the ow
 ## When to use something else
 
 - **[HolmesGPT](https://github.com/HolmesGPT/holmesgpt)** connects to many more systems, such as Kubernetes, Datadog and cloud providers, and can run all the time and write to Slack. Use it if you want one agent for all of your infrastructure. This project reads only Prometheus and Loki.
-- **[vLLM Doctor](https://github.com/vllm-doctor/vllm-doctor)** explains queueing, KV cache pressure and latency from a server's metrics, and suggests settings. Use it to tune a server that works.
+- **[vLLM Doctor](https://github.com/vllm-doctor/vllm-doctor)** explains queueing, KV cache pressure and latency from a server's metrics, and suggests settings. Use it to tune a server that works. [Both on the same broken servers](./docs/vllm.md#compared-with-vllm-doctor).
 - **A plain model call** did as well as this agent [in one of the tests above](#does-it-find-the-cause), and a fixed rule in the other.
 
 What you get here: the model cannot write queries or choose a URL, code checks each citation and copied number before you see the diagnosis, and the tests are published with their failures.

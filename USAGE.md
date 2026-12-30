@@ -186,6 +186,8 @@ npm run kb:ingest -- ./docs --kind=runbook   # 强制全部当 runbook
 2. 每个场景都附了完整 raw context（点 "展开原始上下文" 看）
 3. 点 **用 AI 分析** → 自动跑 + 跳详情页
 
+没有公开故障数据的部署（包括公开 demo）打不开详情页，所以按钮会改为打开录制的运行，或打开 `/investigate`。
+
 这 5 个场景**也是 prompt 评估的 regression suite**。改了 prompt 之后跑 `npm run evals:run` 就会对比所有 5 个的得分。
 
 ---

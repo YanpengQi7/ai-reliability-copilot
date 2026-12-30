@@ -62,9 +62,31 @@ When a check finds a problem or cannot decide, its Job fails, and `kubectl descr
 
 **Before vLLM 0.35.0** there is no `/health_generate`. Then an idle server and a stuck one look the same from outside, and the check says `UNKNOWN`. Add `--one-token` to ask for one real token. Set `VLLM_API_KEY` if the server needs a key.
 
-**How it was tested.** The [Real vLLM workflow](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/vllm.yml) starts vLLM 0.36.0 and 0.34.0 (CPU build, `facebook/opt-125m`), freezes the engine or the whole server, overloads it and stops it, and compares every verdict. The rules also give the expected answer on ten [recordings](https://github.com/YanpengQi7/inference-outage-lab/tree/main/slo/recorded) of a real vLLM 0.35.0 server. The rules were written after those recordings were known, so that is a regression test, not a blind result.
+**How it was tested.** The [Real vLLM workflow](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/vllm.yml) starts vLLM 0.36.0 and 0.34.0 (CPU build, `facebook/opt-125m`), freezes the engine or the whole server, overloads it and stops it, and compares every verdict. It also runs the Docker command above, and the Kubernetes command and the CronJob in [kind](https://kind.sigs.k8s.io/) with two vLLM 0.36.0 pods, before and after the engine of one pod is frozen. The rules also give the expected answer on ten [recordings](https://github.com/YanpengQi7/inference-outage-lab/tree/main/slo/recorded) of a real vLLM 0.35.0 server. The rules were written after those recordings were known, so that is a regression test, not a blind result.
 
 **What it cannot see.** It has not been tried on a GPU, where a hang can look different from a frozen process. It does not judge speed or the quality of answers. A single step longer than `--timeout` (20 seconds) looks like a stuck engine. An earlier version used 5 seconds and called a server stuck that was only slow on its first request. When in doubt, repeat with a longer one. It looks at one moment, so for a problem that comes and goes, use Prometheus as below.
+
+### Compared with vLLM Doctor
+
+[vLLM Doctor](https://github.com/vllm-doctor/vllm-doctor) is made to find what limits a server that works, and to suggest settings. It reads metrics and does not test the engine. We chose these states to test our own check, so this shows what each tool is for, not which one is better.
+
+We ran version 0.10.0 with its default settings on the same vLLM 0.36.0 server (one [run](https://github.com/YanpengQi7/ai-reliability-copilot/actions/runs/52710172485), 2026-12-30). It read `/metrics`, and then a Prometheus server that had seen the state for at least 75 seconds.
+
+| State of the server | `sre vllm` | Doctor, `/metrics` | Doctor, Prometheus |
+| --- | --- | --- | --- |
+| idle | `NO PROBLEM FOUND` | healthy, idle | healthy, idle |
+| one long answer | `NO PROBLEM FOUND` | warning: low prefix cache hit rate | the same |
+| 12 requests wait | `OVERLOAD` | queue saturation | queue saturation, first token after 39 s (p95) |
+| engine frozen, idle | `ENGINE STUCK` | healthy, idle | healthy, idle |
+| engine frozen, 12 requests wait | `ENGINE STUCK` | queue saturation | queue saturation |
+| whole server frozen | `SERVER NOT ANSWERING` | cannot read metrics, exit code 2 | healthy, all values `n/a` |
+| server removed | `SERVER DOWN` | cannot read metrics, exit code 2 | healthy, all values `n/a` |
+
+- **Is it broken?** Use `sre vllm`, or an alert on `/health_generate`. Metrics alone show a stuck engine as an idle or a busy one.
+- **It works, but why is it slow?** Use Doctor with Prometheus. It measures latency, cache use and differences between replicas, and gives more advice. `sre vllm` measures none of that.
+- vLLM 0.34.0 has no `/health_generate`. There `sre vllm` said `UNKNOWN` for the idle and the idle frozen server until we added `--one-token`, and `MAYBE STUCK` for the busy frozen one.
+
+To repeat it, start the Real vLLM workflow by hand with the `doctor` box ticked.
 
 ## Connect it to the investigator
 
