@@ -23,7 +23,8 @@ ask_long() { # 6 long answers at once; the server runs one at a time
     curl -s -m 600 "$url/v1/completions" -H 'content-type: application/json' -o /dev/null \
       -d '{"model":"m","prompt":"Once upon a time","max_tokens":1500,"ignore_eos":true}' &
   done
-  sleep 8
+  for _ in $(seq 60); do curl -s "$url/metrics" | grep -qE '^vllm:num_requests_waiting\{.* [1-9]' && return; sleep 1; done
+  echo "the server never had a queue" >&2; exit 1
 }
 wait_for() { for _ in $(seq 180); do curl -sf -m 5 "$url/health" >/dev/null && return; sleep 2; done; docker logs vllm | tail -50; exit 1; }
 # Some GitHub runners have a CPU on which half precision and compiling take many minutes.
@@ -48,7 +49,8 @@ else
   freeze EngineCore
   expect "engine frozen, idle" "ENGINE STUCK" 2
 fi
-thaw EngineCore; sleep 5
+thaw EngineCore
+expect "thawed again" "NO PROBLEM FOUND" 0 --one-token
 ask_long
 expect "more requests than it can run" "OVERLOAD" 2
 freeze EngineCore

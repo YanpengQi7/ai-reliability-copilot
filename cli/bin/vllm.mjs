@@ -21,7 +21,8 @@ It reads /health, /health_generate and, twice, /metrics. It changes nothing.
 Point it at each server, not at a gateway in front of several.
 
 Options:
-  --timeout <s>    how long the engine may take to answer (default: 5)
+  --timeout <s>    how long the engine may take to answer (default: 20, as in vLLM).
+                   The first step of a new server can take many seconds
   --interval <s>   shortest time between the two /metrics reads (default: 5)
   --one-token      also request one token. For vLLM before 0.35.0, which has no
                    /health_generate. A stuck engine keeps this request
@@ -86,7 +87,7 @@ const STUCK_STEPS = [
  * The first rule that matches decides. `health`, `generate` and `oneToken` are
  * answers from ask(), `before` and `after` are readMetrics() results.
  */
-export function judge({ health, generate, oneToken, before, after, timeout = 5 }) {
+export function judge({ health, generate, oneToken, before, after, timeout = 20 }) {
   const reason = generate.status === 503 ? parseReason(generate.body) : {};
   const change = (name) => (before?.[name] === undefined || after?.[name] === undefined ? undefined : after[name] - before[name]);
   const made = change("tokens"), read = change("prompt_tokens");
@@ -108,7 +109,7 @@ export function judge({ health, generate, oneToken, before, after, timeout = 5 }
 
   const noGenerate = generate.status === NONE || reason.reason === "probe_timeout";
   if (noGenerate && progress) return result("engine_slow", 2, `The engine did not answer within ${timeout} seconds, but it was still working through tokens. A single step may take longer than that, or it stopped during this check.`, ["Run this again, with a longer --timeout. If the tokens stop too, the engine is stuck."]);
-  if (noGenerate) return result("engine_stuck", 2, `The API server answers, but its engine did not within ${timeout} seconds${made === 0 ? ", and it made no tokens" : ""}.${health.status === 200 ? " /health still says 200, so anything that relies on it keeps sending requests here." : ""}${ranks(reason)}`, [...STUCK_STEPS, `One very long step can look the same. If you are not sure, run this again with --timeout ${Math.max(20, timeout * 4)}.`]);
+  if (noGenerate) return result("engine_stuck", 2, `The API server answers, but its engine did not within ${timeout} seconds${made === 0 ? ", and it made no tokens" : ""}.${health.status === 200 ? " /health still says 200, so anything that relies on it keeps sending requests here." : ""}${ranks(reason)}`, [...STUCK_STEPS, `One very long step can look the same. If you are not sure, run this again with --timeout ${Math.min(300, timeout * 3)}.`]);
   if (generate.status === 503) return result("not_ready", 2, `The server says it is not ready${reason.reason ? `: ${reason.reason}` : ""}.`, ["If the number of engines is being changed right now, wait for that to finish and run this again."]);
 
   const engineAnswered = generate.status === 200 || oneToken?.status === 200;
@@ -121,9 +122,10 @@ export function judge({ health, generate, oneToken, before, after, timeout = 5 }
     const cacheFull = (after.kv_cache ?? 0) >= 0.9 || (change("preemptions") ?? 0) > 0;
     return result("overload", 2, `The engine works, but ${after.waiting} requests wait for a place.${cacheFull ? " Its KV cache is nearly full, so the length of the requests is part of the problem." : ""}`, [cacheFull ? "Send it fewer or shorter requests, add a replica, or give the KV cache more memory." : "Send it fewer requests or add a replica. If the KV cache has room, a higher --max-num-seqs lets more requests run at once.", "A short queue that goes away by itself is normal. Run this again to see if it grows."]);
   }
-  if (engineAnswered) return result("no_problem_found", 0, "The engine answers and no requests are waiting.", ["If users still wait, look in front of this server: the gateway, the network, or another replica.", "This check does not judge the speed or the quality of answers."]);
+  const queue = after?.waiting > 0 ? `${after.waiting} requests wait now, but none did when this check started. Run it again to see if they stay.` : "No requests are waiting.";
+  if (engineAnswered) return result("no_problem_found", 0, `The engine answers. ${queue}`, ["If users still wait, look in front of this server: the gateway, the network, or another replica.", "This check does not judge the speed or the quality of answers."]);
   if (oneToken && oneToken.status !== NONE) return result("unknown", 4, `The request for one token was refused with status ${oneToken.status}, so this does not show whether the engine works.`, [oneToken.status === 401 ? "Set VLLM_API_KEY to the key of this server." : `The server said: ${oneToken.body.slice(0, 200)}`]);
-  if (made > 0) return result("no_problem_found", 0, "The engine made tokens during this check and no requests are waiting.", ["If users still wait, look in front of this server: the gateway, the network, or another replica."]);
+  if (made > 0) return result("no_problem_found", 0, `The engine made tokens during this check. ${queue}`, ["If users still wait, look in front of this server: the gateway, the network, or another replica."]);
   return result("unknown", 4, `This server has no usable /health_generate (status ${generate.status}), which vLLM has from 0.35.0 on. No request is running, and then an idle engine and a stuck one look the same from outside.`, ["Run this again with --one-token. It asks the engine for one real token."]);
 }
 
@@ -140,7 +142,7 @@ async function requestOneToken(base, limitMs) {
   return ask(base, "/v1/completions", limitMs, { method: "POST", headers, body: JSON.stringify({ model, prompt: "Hi", max_tokens: 1 }) });
 }
 
-export async function check(base, { timeout = 5, interval = 5, oneToken = false } = {}) {
+export async function check(base, { timeout = 20, interval = 5, oneToken = false } = {}) {
   const limitMs = timeout * 1000, started = performance.now();
   const first = await ask(base, "/metrics", limitMs);
   const [health, generate, token] = await Promise.all([
@@ -195,7 +197,7 @@ export async function run(args) {
   let values, servers, seconds;
   try {
     let positionals;
-    ({ values, positionals } = parseArgs({ args, strict: true, allowPositionals: true, options: { timeout: { type: "string", default: "5" }, interval: { type: "string", default: "5" }, "one-token": { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
+    ({ values, positionals } = parseArgs({ args, strict: true, allowPositionals: true, options: { timeout: { type: "string", default: "20" }, interval: { type: "string", default: "5" }, "one-token": { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" } } }));
     if (values.help) { process.stdout.write(HELP); return 0; }
     if (!positionals.length) throw new Error("Give the address of a vLLM server, for example http://localhost:8000.");
     servers = [...new Set(positionals.map(serverUrl))];

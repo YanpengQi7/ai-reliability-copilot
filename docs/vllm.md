@@ -27,7 +27,7 @@ Give it the address of a server, not of a gateway in front of several. You can n
 
 **How it was tested.** The [Real vLLM workflow](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/vllm.yml) starts vLLM 0.36.0 and 0.34.0 (CPU build, `facebook/opt-125m`), freezes the engine or the whole server, overloads it and stops it, and compares every verdict. The rules also give the expected answer on ten [recordings](https://github.com/YanpengQi7/inference-outage-lab/tree/main/slo/recorded) of a real vLLM 0.35.0 server. The rules were written after those recordings were known, so that is a regression test, not a blind result.
 
-**What it cannot see.** It has not been tried on a GPU, where a hang can look different from a frozen process. It does not judge speed or the quality of answers. A single step longer than `--timeout` looks like a stuck engine; when in doubt, repeat with a longer one. It looks at one moment, so for a problem that comes and goes, use Prometheus as below.
+**What it cannot see.** It has not been tried on a GPU, where a hang can look different from a frozen process. It does not judge speed or the quality of answers. A single step longer than `--timeout` (20 seconds) looks like a stuck engine. An earlier version used 5 seconds and called a server stuck that was only slow on its first request. When in doubt, repeat with a longer one. It looks at one moment, so for a problem that comes and goes, use Prometheus as below.
 
 ## Connect it to the investigator
 
