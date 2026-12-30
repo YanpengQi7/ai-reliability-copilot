@@ -51,7 +51,7 @@ describe("installed package", () => {
     expect(await sre(["--version"])).toEqual({ code: 0, out: `${version}\n`, err: "" });
   });
   it("explains its commands, and refuses unknown ones", async () => {
-    expect(await sre(["--help"])).toMatchObject({ code: 0, out: expect.stringMatching(/sre investigate[\s\S]*sre mcp[\s\S]*sre analyze/) });
+    expect(await sre(["--help"])).toMatchObject({ code: 0, out: expect.stringMatching(/sre investigate[\s\S]*sre check[\s\S]*sre vllm[\s\S]*sre mcp[\s\S]*sre analyze/) });
     expect(await sre(["investigate", "--help"])).toMatchObject({ code: 0, out: expect.stringContaining("--service") });
     expect(await sre(["restart"])).toMatchObject({ code: 1, err: expect.stringContaining("unknown command: restart") });
   });
@@ -111,6 +111,29 @@ describe("sre investigate", () => {
     expect(out).toContain("failed the evidence checks");
     expect(out).toContain("error_ratio = 24 %");
     expect(out).not.toContain("pool is exhausted");
+  });
+});
+
+describe("sre check", () => {
+  const sources = () => { const { PROMETHEUS_URL, LOKI_URL, TELEMETRY_CONFIG } = live(); return { PROMETHEUS_URL, LOKI_URL, TELEMETRY_CONFIG }; };
+
+  it("prints what the model would see, without a model key", async () => {
+    const { code, out } = await sre(["check", "--service", "checkout"], sources());
+    expect(code).toBe(0);
+    expect(out).toContain("error_ratio = 24 %");
+    expect(out).toContain("timeout acquiring connection");
+    expect(out).not.toContain(FAKE_SECRET);
+    expect(fakes.modelRequests).toEqual([]);
+  });
+  it("separates a source without data from one that cannot be read", async () => {
+    expect(await sre(["check", "--service", "chekout"], sources())).toMatchObject({ code: 4, err: expect.stringContaining("Check the service name") });
+    expect(await sre(["check", "--service", "checkout"], { ...sources(), PROMETHEUS_URL: "http://127.0.0.1:9" })).toMatchObject({ code: 2 });
+  });
+});
+
+describe("sre vllm", () => {
+  it("is in the package", async () => {
+    expect(await sre(["vllm", "--help"])).toMatchObject({ code: 0, out: expect.stringContaining("/health_generate") });
   });
 });
 

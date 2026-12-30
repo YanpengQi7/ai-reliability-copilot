@@ -1,7 +1,7 @@
 {
   "name": "sre-copilot-cli",
-  "version": "0.2.0",
-  "description": "Diagnose a production incident from your terminal: a read-only agent that reads Prometheus and Loki and cites its evidence. Also an MCP server for metrics and logs.",
+  "version": "0.3.0",
+  "description": "Diagnose a production incident from your terminal: a read-only agent that reads Prometheus and Loki and cites its evidence. Also checks whether a vLLM engine is stuck, and serves metrics and logs over MCP.",
   "type": "module",
   "bin": {
     "sre": "bin/sre.mjs"
@@ -34,6 +34,7 @@
     "postmortem",
     "prometheus",
     "loki",
+    "vllm",
     "mcp"
   ]
 }

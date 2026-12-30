@@ -3,6 +3,8 @@
 //
 //   sre analyze       send incident text to a copilot server        (analyze.mjs)
 //   sre investigate   run the investigator here on live telemetry   (dist/agent.mjs)
+//   sre check         show what those sources return, without a model (dist/agent.mjs)
+//   sre vllm          check vLLM servers directly, without a model  (vllm.mjs)
 //   sre mcp           serve read-only telemetry to an MCP client    (dist/agent.mjs)
 
 import { readFileSync } from "node:fs";
@@ -11,7 +13,9 @@ const [cmd, ...args] = process.argv.slice(2);
 
 if (cmd === "analyze") {
   await import("./analyze.mjs");
-} else if (cmd === "investigate" || cmd === "mcp") {
+} else if (cmd === "vllm") {
+  process.exitCode = await (await import("./vllm.mjs")).run(args);
+} else if (cmd === "investigate" || cmd === "check" || cmd === "mcp") {
   const agent = await import("../dist/agent.mjs").catch((error) => {
     if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
     console.error("error: this clone has no built agent yet. In the repository root, run `npm ci && npm run build:cli`.");
@@ -33,11 +37,15 @@ function printHelp() {
 Commands:
   sre investigate   diagnose a service from your Prometheus and Loki, with your
                     own model key; no server needed
+  sre check         show what Prometheus and Loki return for a service, to test
+                    your settings; no model key needed
+  sre vllm          check whether a vLLM server's engine still works;
+                    needs only its address
   sre mcp           read-only metrics and logs for an MCP client such as
                     Claude Code; no model key needed
   sre analyze       send incident text to a copilot server
 
-\`sre investigate --help\` and \`sre mcp --help\` list their options.
+\`sre <command> --help\` lists the options of investigate, check, vllm and mcp.
 \`sre --version\` prints the version.
 
 sre analyze:

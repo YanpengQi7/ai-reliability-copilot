@@ -1,4 +1,4 @@
-// The `investigate` and `mcp` commands. Built into dist/agent.mjs by build.mjs.
+// The `investigate`, `check` and `mcp` commands. Built into dist/agent.mjs by build.mjs.
 import { fstatSync, readFileSync } from "node:fs";
 import { text } from "node:stream/consumers";
 import { parseArgs, type ParseArgsConfig } from "node:util";
@@ -7,7 +7,7 @@ import { analysisModelSpec } from "@/lib/ai";
 import { safeErrorDetail } from "@/lib/observability";
 import { buildTelemetryMcpServer } from "./mcp";
 import { describeRead, formatReport, printable } from "./report";
-import { checkService, evidenceTime, investigateService, loadTelemetry, modelProblem, RunError, UsageError } from "./telemetry";
+import { checkService, evidenceTime, investigateService, loadTelemetry, modelProblem, readTelemetry, RunError, UsageError } from "./telemetry";
 
 const EXIT = { ok: 0, usage: 1, failed: 2, timeout: 3, noDiagnosis: 4 };
 
@@ -45,6 +45,29 @@ Exit codes:
   3  timed out
   4  no diagnosis: not enough evidence, or it failed the evidence checks
 `,
+  check: `sre check: show what your Prometheus and Loki return for one service, without a model
+
+Usage:
+  sre check --service checkout
+
+It makes the same first reads as sre investigate and prints what the model
+would see. Use it to test a telemetry config. No model key is needed.
+
+Options:
+  --service <name>    service to look at (required)
+  --query <text>      only metrics and log lines with this text
+  --at <time>         look at this ISO 8601 time instead of now
+${COMMON_HELP}
+
+Environment:
+${SOURCES_HELP}
+
+Exit codes:
+  0  every source could be read and returned something
+  1  wrong arguments or missing settings
+  2  a source could not be read
+  4  a source returned nothing for this service
+`,
   mcp: `sre mcp: MCP server on standard input and output, with read-only metrics and logs
 
 Usage:
@@ -65,6 +88,8 @@ const INVESTIGATE_OPTIONS = {
   service: { type: "string" }, symptoms: { type: "string" }, context: { type: "string" }, at: { type: "string" },
   lang: { type: "string" }, model: { type: "string" }, json: { type: "boolean" },
 } as const;
+
+const CHECK_OPTIONS = { ...COMMON_OPTIONS, service: { type: "string" }, query: { type: "string" }, at: { type: "string" } } as const;
 
 function parse<T extends NonNullable<ParseArgsConfig["options"]>>(args: string[], options: T) {
   try { return parseArgs({ args, options, strict: true, allowPositionals: false }).values; }
@@ -112,6 +137,27 @@ async function investigate(args: string[]): Promise<number> {
   return result.validation === "withheld" || result.diagnosis.conclusion_status === "insufficient_evidence" ? EXIT.noDiagnosis : EXIT.ok;
 }
 
+async function check(args: string[]): Promise<number> {
+  const options = parse(args, CHECK_OPTIONS);
+  if (options.help) { process.stdout.write(HELP.check); return EXIT.ok; }
+  const service = checkService(options.service), at = evidenceTime(options.at);
+  readEnvFile(options["env-file"]);
+  const telemetry = loadTelemetry(options.config), statuses: string[] = [];
+  const read = async (tool: "get_metrics" | "get_logs", input: Record<string, unknown>) => {
+    const step = await readTelemetry(telemetry, tool, { ...input, service }, at);
+    statuses.push(step.status);
+    const shown = step.evidence?.length ? step.evidence.map(item => `  - ${item.text}`).join("\n") : `  ${step.observation}`;
+    process.stdout.write(printable(`${describeRead(step)}\n${shown}\n`));
+    if (step.reason === "observation_budget") console.error("note: some records did not fit, so the model would not see them. Use fewer metrics or series.");
+  };
+  if (telemetry.prometheus) await read("get_metrics", { filter: options.query });
+  if (telemetry.loki) await read("get_logs", { query: options.query });
+  if (statuses.some(status => status !== "ok" && status !== "empty")) return EXIT.failed;
+  if (!statuses.includes("empty")) return EXIT.ok;
+  console.error(`note: a source has nothing for "${service}" at this time. Check the service name, and the label that your queries match it with.`);
+  return EXIT.noDiagnosis;
+}
+
 async function mcp(args: string[]): Promise<number> {
   const options = parse(args, COMMON_OPTIONS);
   if (options.help) { process.stdout.write(HELP.mcp); return EXIT.ok; }
@@ -123,10 +169,10 @@ async function mcp(args: string[]): Promise<number> {
 }
 
 /** Returns the exit code. */
-export async function run(command: "investigate" | "mcp", args: string[]): Promise<number> {
+export async function run(command: "investigate" | "check" | "mcp", args: string[]): Promise<number> {
   (globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
   try {
-    return await (command === "mcp" ? mcp(args) : investigate(args));
+    return await { investigate, check, mcp }[command](args);
   } catch (error) {
     console.error(`error: ${printable(safeErrorDetail(error))}`);
     if (error instanceof UsageError) {

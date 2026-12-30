@@ -1,0 +1,148 @@
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer, type RequestListener, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { judge, readMetrics, serverUrl } from "../bin/vllm.mjs";
+
+const servers: Server[] = [];
+afterEach(() => { for (const server of servers.splice(0)) { server.close(); server.closeAllConnections(); } });
+async function serve(handler: RequestListener) {
+  const server = createServer(handler);
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  servers.push(server);
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+function sre(args: string[], env: Record<string, string> = {}, script = ["cli/bin/sre.mjs", "vllm"]) {
+  return new Promise<{ code: number | null; out: string; err: string }>(done => {
+    const child = spawn(process.execPath, [...script, ...args], { env: { ...process.env, ...env } });
+    let out = "", err = "";
+    child.stdout.on("data", d => { out += d; });
+    child.stderr.on("data", d => { err += d; });
+    child.on("close", code => done({ code, out, err }));
+  });
+}
+const QUICK = ["--interval", "0.2", "--timeout", "1"];
+
+/** A stand-in for a vLLM server. `tokens` is called for every read of /metrics. */
+type Answer = [number, unknown];
+type Fake = { generate?: () => Answer | null; running?: number; waiting?: number; tokens?: () => number; oneToken?: () => Answer | null; seen?: string[] };
+const vllm = ({ generate = () => [200, ""], running = 0, waiting = 0, tokens = () => 100, oneToken = () => [200, {}], seen = [] }: Fake): RequestListener => (req, res) => {
+  const path = req.url!.split("?")[0];
+  seen.push(`${req.method} ${req.url} ${req.headers.authorization ?? ""}`.trim());
+  const answer: Answer | null = path === "/health" ? [200, ""]
+    : path === "/health_generate" ? generate()
+    : path === "/v1/models" ? [200, { data: [{ id: "m" }] }]
+    : path === "/v1/completions" ? oneToken()
+    : path === "/metrics" ? [200, `# HELP vllm:num_requests_running x\nvllm:num_requests_running{engine="0",model_name="m"} ${running}.0\nvllm:num_requests_waiting{engine="0",model_name="m"} ${waiting}.0\nvllm:num_requests_waiting_by_reason{engine="0",reason="capacity"} 99.0\nvllm:generation_tokens_total{engine="0",model_name="m"} ${tokens()}\n`]
+    : [404, ""];
+  if (!answer) return; // never answers, like a stuck engine
+  res.writeHead(answer[0]);
+  res.end(typeof answer[1] === "string" ? answer[1] : JSON.stringify(answer[1]));
+};
+const timedOut = (): Answer => [503, { status: "not_ready", reason: "probe_timeout", message: "x", engine_ranks: [0], timeout_s: 1 }];
+const counting = () => { let n = 100; return () => (n += 50); };
+
+describe("the rules, on recordings of a real vLLM 0.35.0 server", () => {
+  const { recordings } = JSON.parse(readFileSync("cli/test/vllm-recordings.json", "utf8")) as { recordings: Record<string, { fault_at: number; fault_end: number; expected: string; rows: (number | null)[][] }> };
+  // The recorded check ran every 5 seconds with its own time limit, so it shows a fault up to 10 seconds late.
+  const LATE = 10;
+  it.each(Object.entries(recordings))("%s", (_name, { fault_at, fault_end, expected, rows }) => {
+    const metrics = ([, , , running, waiting, tokens, prompt_tokens, kv_cache, preemptions]: (number | null)[]) =>
+      running === null ? undefined : { running, waiting: waiting!, tokens: tokens!, prompt_tokens: prompt_tokens!, kv_cache: kv_cache ?? undefined, preemptions: preemptions ?? undefined, tokens_by_engine: {} };
+    const verdicts = rows.slice(1).flatMap((row, i) => {
+      const last = rows[i], [t, health, generated] = row as number[];
+      if (last[0]! < fault_at + LATE || t >= fault_end) return [];
+      const none = { path: "", status: 0, seconds: 5, body: "", error: "no answer" };
+      return [judge({
+        health: health ? { path: "", status: health, seconds: 0, body: "" } : none,
+        generate: generated ? { path: "", status: 200, seconds: 0, body: "" } : health ? { path: "", status: 503, seconds: 5, body: '{"reason":"probe_timeout"}' } : none,
+        oneToken: undefined, before: metrics(last), after: metrics(row),
+      }).verdict];
+    });
+    expect(verdicts.length).toBeGreaterThan(3);
+    expect(new Set(verdicts)).toEqual(new Set([expected]));
+  });
+});
+
+describe("sre vllm", () => {
+  it("finds a stuck engine behind a server that says it is healthy", async () => {
+    const { code, out } = await sre([await serve(vllm({ generate: timedOut })), ...QUICK]);
+    expect(code).toBe(2);
+    expect(out).toMatch(/^ENGINE STUCK/);
+    expect(out).toContain("/health still says 200");
+    expect(out).toContain("503 probe_timeout");
+    expect(out).toContain("0 tokens made");
+  });
+  it("finds it too when /health_generate never answers", async () => {
+    expect(await sre([await serve(vllm({ generate: () => null })), ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^ENGINE STUCK/) });
+  });
+  it("does not call an engine stuck while it makes tokens", async () => {
+    expect(await sre([await serve(vllm({ generate: timedOut, tokens: counting() })), ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^ENGINE SLOW/) });
+  });
+  it("is not misled by the other engines of the same server", () => {
+    const metrics = (one: number) => readMetrics(`vllm:generation_tokens_total{engine="0"} ${one}\nvllm:generation_tokens_total{engine="1"} 7`);
+    const ok = { path: "", status: 200, seconds: 0, body: "" };
+    expect(judge({ health: ok, generate: { ...ok, status: 503, body: '{"reason":"probe_timeout","engine_ranks":[1]}' }, oneToken: undefined, before: metrics(1), after: metrics(500) })).toMatchObject({ verdict: "engine_stuck", summary: expect.stringContaining("without an answer: 1.") });
+  });
+  it.each([
+    ["ENGINE DEAD", { generate: () => [503, { reason: "engine_dead" }] }],
+    ["SLEEPING", { generate: () => [503, { reason: "sleeping" }] }],
+    ["ENGINE FAILING", { generate: () => [503, { reason: "probe_failed", message: "CUDA error" }] }],
+    ["NOT READY", { generate: () => [503, { error: "scaling" }] }],
+    ["OVERLOAD", { running: 4, waiting: 9, tokens: counting() }],
+    ["QUEUE NOT MOVING", { running: 0, waiting: 9 }],
+  ] as [string, Fake][])("reports %s", async (title, fake) => {
+    expect(await sre([await serve(vllm(fake)), ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(new RegExp(`^${title}`)) });
+  });
+  it("sends only GET requests to a healthy server, and never the API key", async () => {
+    const seen: string[] = [];
+    expect(await sre([await serve(vllm({ running: 1, tokens: counting(), seen })), ...QUICK], { VLLM_API_KEY: "k" })).toMatchObject({ code: 0, out: expect.stringMatching(/^NO PROBLEM FOUND/) });
+    expect(seen.sort()).toEqual(["GET /health", "GET /health_generate?timeout_s=1", "GET /metrics", "GET /metrics"]);
+  });
+
+  describe("without /health_generate, as before vLLM 0.35.0", () => {
+    const old = (fake: Fake) => vllm({ generate: () => [404, ""], ...fake });
+    it("says that it cannot tell when the server is idle", async () => {
+      expect(await sre([await serve(old({})), ...QUICK])).toMatchObject({ code: 4, out: expect.stringContaining("--one-token") });
+    });
+    it("uses the token counter when requests are running", async () => {
+      expect((await sre([await serve(old({ running: 2 })), ...QUICK])).out).toMatch(/^MAYBE STUCK/);
+      expect((await sre([await serve(old({ running: 2, waiting: 5 })), ...QUICK])).out).toMatch(/^MAYBE STUCK/);
+      expect((await sre([await serve(old({ running: 2, waiting: 5, tokens: counting() })), ...QUICK])).out).toMatch(/^OVERLOAD/);
+      expect((await sre([await serve(old({ running: 2, tokens: counting() })), ...QUICK])).out).toMatch(/^NO PROBLEM FOUND/);
+    });
+    it("asks for one real token on request", async () => {
+      const seen: string[] = [];
+      expect((await sre([await serve(old({ seen })), "--one-token", ...QUICK], { VLLM_API_KEY: "k" })).out).toMatch(/^NO PROBLEM FOUND/);
+      expect(seen).toContain("POST /v1/completions Bearer k");
+      expect((await sre([await serve(old({ oneToken: () => null })), "--one-token", ...QUICK])).out).toMatch(/^ENGINE STUCK/);
+      expect(await sre([await serve(old({ oneToken: () => [401, "no"] })), "--one-token", ...QUICK])).toMatchObject({ code: 4, out: expect.stringContaining("VLLM_API_KEY") });
+    });
+  });
+
+  it("tells a server that is down from one that does not answer and from another program", async () => {
+    const down = await serve(() => {}), silent = await serve(() => {}), other = await serve((_req, res) => { res.writeHead(404); res.end(); });
+    servers.shift()!.close();
+    expect(await sre([down, ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^SERVER DOWN/) });
+    expect(await sre([silent, ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^SERVER NOT ANSWERING/) });
+    expect(await sre([other, ...QUICK])).toMatchObject({ code: 4, out: expect.stringMatching(/^NOT VLLM/) });
+  });
+  it("checks several replicas and prints JSON", async () => {
+    const { code, out } = await sre([await serve(vllm({})), await serve(vllm({ generate: timedOut })), "--json", ...QUICK]);
+    expect(code).toBe(2);
+    expect(JSON.parse(out)).toMatchObject([{ verdict: "no_problem_found", problem: false }, { verdict: "engine_stuck", problem: true, checks: { health: { status: 200 }, health_generate: { reason: "probe_timeout" } } }]);
+  });
+  it("runs as a single file, without the rest of the package", async () => {
+    expect(await sre([await serve(vllm({})), ...QUICK], {}, ["cli/bin/vllm.mjs"])).toMatchObject({ code: 0, err: "" });
+  });
+  it("does not let a server send control sequences to the terminal", async () => {
+    const { out } = await sre([await serve(vllm({ generate: () => [503, { reason: "probe_failed", message: "\u001b[2Jx" }] })), ...QUICK]);
+    expect(out).toContain("[2Jx");
+    expect(out).not.toContain("\u001b");
+  });
+  it.each([[[], "Give the address"], [["http://x", "--timeout", "0"], "--timeout must be"], [["http://u:p@x"], "Leave user names"], [["http://x", "--nope"], "Unknown option"]])("refuses %j", async (args, message) => {
+    expect(await sre(args as string[])).toMatchObject({ code: 1, out: "", err: expect.stringContaining(message as string) });
+  });
+  it.each([["localhost:8000", "http://localhost:8000"], ["http://h:1/v1/", "http://h:1"], ["https://h/a/metrics", "https://h/a"], ["10.0.0.1:8000", "http://10.0.0.1:8000"]])("reads %s as %s", (input, url) => expect(serverUrl(input)).toBe(url));
+});

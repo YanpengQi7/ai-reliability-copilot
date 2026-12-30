@@ -1,0 +1,29 @@
+name: Real vLLM
+
+# Breaks a real vLLM server (CPU build, small model) and checks what `sre vllm` says.
+on:
+  push:
+    branches: [main]
+    paths: [cli/bin/vllm.mjs, cli/test/real-vllm.sh, .github/workflows/vllm.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The last version without /health_generate, and the newest when this was written.
+        version: [v0.34.0, v0.36.0]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: cli/test/real-vllm.sh ${{ matrix.version }}
+      - if: failure()
+        run: docker logs vllm 2>&1 | tail -100 || true
