@@ -16,7 +16,8 @@ Give it the address of a server, not of a gateway in front of several. You can n
 | `NO PROBLEM FOUND` | the engine answers, nothing waits | 0 |
 | `ENGINE STUCK` | the API server answers, the engine does not, and no tokens are made | 2 |
 | `ENGINE SLOW` | the engine did not answer in time, but tokens are made; or its check passes, but a real token never came | 2 |
-| `ENGINE DEAD`, `ENGINE FAILING`, `SLEEPING`, `NOT READY` | the server says so itself | 2 |
+| `NOT READY` | the server says so itself, or the engine does not answer and has made no token since it started | 2 |
+| `ENGINE DEAD`, `ENGINE FAILING`, `SLEEPING` | the server says so itself | 2 |
 | `OVERLOAD` | the engine works, and requests wait at each of 5 reads in about 8 seconds | 2 |
 | `QUEUE NOT MOVING` | the engine answers, requests wait, and no tokens are made | 2 |
 | `MAYBE STUCK` | no `/health_generate`; requests run, and no tokens are made | 2 |
@@ -66,7 +67,7 @@ When a check finds a problem or cannot decide, its Job fails, and `kubectl descr
 
 **On a GPU.** It also ran on one RTX 5080 with vLLM 0.36.0, Qwen3-0.6B and Qwen3-8B-AWQ ([first run](https://github.com/YanpengQi7/inference-outage-lab/tree/main/results/gpu-5080), [second run](https://github.com/YanpengQi7/inference-outage-lab/tree/main/results/gpu-5080-fix)). It called no healthy server stuck, and it found the frozen engine every time (30 checks). Version 0.3.0 had one fault: with 2 to 4 prompts of about 16,000 tokens at a time, each request waited for only a moment, but both reads of `/metrics` could hit such a moment, and it said `OVERLOAD`. The version here reads up to 3 more times. Taking turns on the same server, 0.3.0 was wrong in 11 of 90 checks and this version in 0 of 90. Both found the real queues, also one of only 1 or 2 requests.
 
-**What it cannot see.** A real GPU hang can look different from a frozen process, and it has not been tried on one, nor on several GPUs or with a model larger than 8B. A server that pauses for a while and then recovers can look stuck: once, the GPU was very slow for about 80 seconds, and the engine took 13.8 of the 20 seconds to answer. It does not judge speed or the quality of answers. A single step longer than `--timeout` (20 seconds) looks like a stuck engine. An earlier version used 5 seconds and called a server stuck that was only slow on its first request. When in doubt, repeat with a longer one. It looks at one moment, so for a problem that comes and goes, use Prometheus as below.
+**What it cannot see.** A real GPU hang can look different from a frozen process, and it has not been tried on one, nor on several GPUs or with a model larger than 8B. A server that pauses for a while and then recovers can look stuck: once, the GPU was very slow for about 80 seconds, and the engine took 13.8 of the 20 seconds to answer. It does not judge speed or the quality of answers. A single step longer than `--timeout` (20 seconds) looks like a stuck engine. A new server can need more than a minute for its first token, so until it has made one, the verdict is `NOT READY` and not `ENGINE STUCK`, also if it really is stuck. When in doubt, repeat with a longer one. It looks at one moment, so for a problem that comes and goes, use Prometheus as below.
 
 ### Compared with vLLM Doctor
 

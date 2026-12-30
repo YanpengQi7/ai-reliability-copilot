@@ -100,6 +100,15 @@ describe("sre vllm", () => {
     const metrics = (waiting: number, tokens: number) => readMetrics(`vllm:num_requests_waiting{engine="0"} ${waiting}\nvllm:generation_tokens_total{engine="0"} ${tokens}`);
     expect(judge({ health: ok, generate: ok, oneToken: undefined, before: metrics(0, 1), after: metrics(5, 9) })).toMatchObject({ verdict: "no_problem_found", summary: expect.stringContaining("5 requests wait now") });
   });
+  // Seen on a slow CI machine: the first token of a new vLLM 0.34.0 took more than a minute.
+  it("does not tell people to restart a server that has made no token yet", async () => {
+    const fresh = { tokens: () => 0 };
+    for (const [fake, options] of [[{ ...fresh, generate: timedOut }, []], [{ ...fresh, generate: () => [404, ""], oneToken: () => null }, ["--one-token"]]] as [Fake, string[]][]) {
+      const { code, out } = await sre([await serve(vllm(fake)), ...options, ...QUICK]);
+      expect(code).toBe(2);
+      expect(out).toMatch(/^NOT READY[\s\S]*no token since it started[\s\S]*wait and run this again with --timeout 120/);
+    }
+  });
   // Seen on an RTX 5080: while vLLM reads one long prompt, the next one waits for about 0.3 seconds.
   it("does not call short waits a queue, even if the first reads hit them", async () => {
     const waiting = (...reads: number[]) => () => reads.shift() ?? 0;

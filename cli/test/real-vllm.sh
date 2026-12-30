@@ -53,6 +53,8 @@ failed=0
 start
 if [[ ${DOCTOR:-} ]]; then prometheus; fi
 echo "vLLM $(curl -s "$url/version")"
+# The first token of a new server took more than a minute on some of these machines.
+expect "first token of a new server" "NO PROBLEM FOUND" 0 --one-token --timeout 300
 if [[ $old ]]; then
   expect "healthy, idle" "UNKNOWN" 4
   expect "healthy, idle, one token" "NO PROBLEM FOUND" 0 --one-token

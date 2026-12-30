@@ -1,6 +1,6 @@
 {
   "name": "sre-copilot-cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Diagnose a production incident from your terminal: a read-only agent that reads Prometheus and Loki and cites its evidence. Also checks whether a vLLM engine is stuck, and serves metrics and logs over MCP.",
   "type": "module",
   "bin": {
