@@ -47,7 +47,7 @@ async function ask(base, path, limitMs, init = {}) {
     const response = await fetch(base + path, { redirect: "manual", signal: AbortSignal.timeout(limitMs), ...init });
     return done({ status: response.status, body: await response.text() });
   } catch (error) {
-    const code = error?.cause?.code ?? error?.cause?.errors?.[0]?.code;
+    const code = error?.cause?.code ?? error?.cause?.errors?.[0]?.code ?? error?.cause?.message;
     return done({ status: NONE, body: "", error: error?.name === "TimeoutError" ? "no answer" : code === "ECONNREFUSED" ? "connection refused" : `cannot connect${code ? ` (${code})` : ""}` });
   }
 }
@@ -99,7 +99,7 @@ export function judge({ health, generate, oneToken, before, after, timeout = 5 }
   if (answers.every(a => a.status === NONE) && !after) {
     if (answers.some(a => a.error === "no answer")) return result("server_not_answering", 2, `Nothing on this server answered within ${timeout} seconds. The whole server may be frozen, or the network may drop packets on the way.`, ["Check that the address is right and that you can reach it from here.", "Look at the process and its host: a stopped process, no free memory, or a GPU driver error in `dmesg`."]);
     if (answers.every(a => a.error === "connection refused")) return result("server_down", 2, "The connection was refused, so nothing listens on this address. The server is down, still starting, or the address is wrong.", ["Read the end of the server log. A crash usually leaves its reason there."]);
-    return result("unreachable", 4, `Could not connect: ${health.error}.`, ["Check the address."]);
+    return result("unreachable", 4, "Could not connect to this address.", ["Check the name and the port."]);
   }
   if (!after && !before && [health, generate].every(a => a.status === 404)) return result("not_vllm", 4, "This does not look like a vLLM server: it has no /health and no vLLM metrics.", ["Give the address of the vLLM server itself, without a path."]);
   if (reason.reason === "engine_dead" || (health.status === 503 && !reason.reason)) return result("engine_dead", 2, "The API server answers, but it reports that its engine has died.", ["Read the server log above the first EngineDeadError. The cause is usually there.", "Restart the server."]);
