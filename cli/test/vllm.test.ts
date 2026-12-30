@@ -125,7 +125,7 @@ describe("sre vllm", () => {
     const down = await serve(() => {}), silent = await serve(() => {}), other = await serve((_req, res) => { res.writeHead(404); res.end(); });
     servers.shift()!.close();
     expect(await sre([down, ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^SERVER DOWN/) });
-    expect(await sre([silent, ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^SERVER NOT ANSWERING/) });
+    expect(await sre([silent, ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^SERVER NOT ANSWERING[\s\S]*\/metrics +no answer/) });
     expect(await sre([other, ...QUICK])).toMatchObject({ code: 4, out: expect.stringMatching(/^NOT VLLM/) });
   });
   it("checks several replicas and prints JSON", async () => {

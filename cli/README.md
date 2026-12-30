@@ -3,10 +3,12 @@
 | Command | What it does | Needs |
 |---|---|---|
 | `sre investigate` | Diagnoses one service from your Prometheus and Loki, and prints the evidence | Prometheus or Loki, a model key |
+| `sre check` | Shows what they return for a service, to test your settings | Prometheus or Loki |
+| `sre vllm` | Checks whether the engine of a vLLM server still works | the address of the server |
 | `sre mcp` | Gives an MCP client such as Claude Code read-only access to the same metrics and logs | Prometheus or Loki |
 | `sre analyze` | Sends incident text to a copilot server and prints the analysis | nothing for the public demo |
 
-`investigate` and `mcp` run on your computer. They need no web server and no database.
+All commands except `analyze` run on your computer. They need no web server and no database. `check` and `vllm` are new in 0.3.0; `sre --version` prints yours.
 
 ## Install
 
@@ -28,7 +30,7 @@ npm ci && npm run build:cli
 (cd cli && npm link)     # puts `sre` on your PATH; or run `node cli/bin/sre.mjs` instead
 ```
 
-## Settings for `investigate` and `mcp`
+## Settings for `investigate`, `check` and `mcp`
 
 1. Write a telemetry config. It lists the queries that may run. Every query must select one service with an exact match on `$service`.
 
@@ -59,6 +61,12 @@ npm ci && npm run build:cli
    | `TELEMETRY_CONFIG` | Path of the telemetry config. `--config <file>` replaces it |
    | `ANALYSIS_MODEL` | `provider:model`, for example `anthropic:claude-sonnet-5-6`, `openai:gpt-4.1-mini` or `ollama:qwen3:8b`. Default: `deepseek:deepseek-flash`. See [choose a model](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/self-hosting.md#choose-a-model) |
    | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` | The key for that model. Not needed for `sre mcp` |
+
+3. Test the settings. This calls no model:
+
+   ```bash
+   sre check --env-file .env.local --config telemetry.config.json --service checkout
+   ```
 
 ## sre investigate
 
@@ -95,6 +103,22 @@ Then ask, for example: "Use sre-copilot to find out why checkout is slow." Your 
 | `get_metrics` | Current values of the configured metrics for one service, compared with an earlier baseline |
 | `get_logs` | Recent log lines for one service, grouped by similarity |
 | `investigate` | The same report as `sre investigate`. Listed only when the key for `ANALYSIS_MODEL` is set; it spends that model's tokens |
+
+## sre vllm
+
+```bash
+sre vllm http://localhost:8000
+sre vllm http://10.0.0.1:8000 http://10.0.0.2:8000 --json   # several replicas
+```
+
+It reads `/health`, `/health_generate` and, twice, `/metrics`, and applies fixed rules. It needs no settings and no model. Before vLLM 0.35.0 there is no `/health_generate`; add `--one-token` to ask the engine for one real token instead. [What it can and cannot see](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/vllm.md).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | No problem found |
+| 1 | Wrong arguments |
+| 2 | A problem was found |
+| 4 | It could not tell |
 
 ## What the model can and cannot do
 

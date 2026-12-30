@@ -158,7 +158,7 @@ export async function check(base, { timeout = 5, interval = 5, oneToken = false 
   }
   const { exit, ...verdict } = judge({ health, generate, oneToken: token, before, after, timeout });
   const show = (a) => a && { status: a.status || null, seconds: a.seconds, ...(a.error ? { error: a.error } : {}), ...(a.status === 503 && parseReason(a.body).reason ? { reason: parseReason(a.body).reason } : {}) };
-  return { url: base, exit, ...verdict, checks: { health: show(health), health_generate: show(generate), ...(token ? { one_token: show(token) } : {}) }, metrics: { seconds_between: seconds ?? null, before: before ?? null, after: after ?? null } };
+  return { url: base, exit, ...verdict, checks: { health: show(health), health_generate: show(generate), ...(token ? { one_token: show(token) } : {}) }, metrics: { ...(first.status === 200 ? {} : { problem: first.error ?? `status ${first.status}` }), seconds_between: seconds ?? null, before: before ?? null, after: after ?? null } };
 }
 
 /** Accepts what people have at hand: host:port, or a URL that ends in /v1, /health or /metrics. */
@@ -185,7 +185,7 @@ export function format({ url, verdict, summary, next, checks, metrics }) {
       ...known(made, n => (n < 0 ? "token counter was reset" : `${n} tokens made in ${seconds}s`)),
       ...known(after.kv_cache, n => `KV cache ${Math.round(n * 100)}% full`),
     ].join(", ")}`);
-  } else lines.push(`  ${"/metrics".padEnd(17)}${before ? "no answer the second time" : "no vLLM metrics"}`);
+  } else lines.push(`  ${"/metrics".padEnd(17)}${before ? "no answer the second time" : metrics.problem ?? "no vLLM metrics"}`);
   if (next.length) lines.push("", "Next", ...next.map(step => `  - ${step}`));
   return printable(`${lines.join("\n")}\n`);
 }

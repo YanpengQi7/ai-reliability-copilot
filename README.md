@@ -13,6 +13,30 @@ A read-only agent collects metrics, logs, deploys and runbooks. It returns likel
 
 **[Open this investigation](https://ai-reliability-copilot.vercel.app/investigate?recording=db-connection-pool-exhausted)**: a recorded real run on a sample incident. No sign-up or API key.
 
+## Run vLLM? Check it now
+
+A vLLM server can answer `/health` with 200 while its engine is stuck and no request gets a token. This tells you in 5 to 10 seconds. It needs Node.js 20.12 or later and the address of the server. It uses no model, no Prometheus and no API key:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/YanpengQi7/ai-reliability-copilot/main/cli/bin/vllm.mjs
+node vllm.mjs http://localhost:8000
+```
+
+```text
+ENGINE STUCK  http://localhost:8000
+
+The API server answers, but its engine did not within 5 seconds, and it made no tokens. /health still says 200, so anything that relies on it keeps sending requests here. Engine ranks without an answer: 0.
+
+Seen
+  /health          200 after 0.003s
+  /health_generate 503 probe_timeout after 5.003s
+  /metrics         0 running, 0 waiting, 0 tokens made in 5s, KV cache 0% full
+```
+
+That is the start of the output for a real vLLM 0.36.0 server whose engine was frozen on purpose.
+
+It also tells you when a server is overloaded, asleep, frozen or down, what it saw, and what to do next. It is [one file](./cli/bin/vllm.mjs), and it only sends GET requests unless you add `--one-token` for a vLLM before 0.35.0. [How it was tested, and what it cannot see](./docs/vllm.md).
+
 ## Does it find the cause?
 
 **On [recorded failures of a real vLLM server](https://github.com/YanpengQi7/inference-outage-lab)** (2026-12-22, Claude Opus 5.6 through Claude Code, 11 cases, 3 runs each), the metrics you connect mattered most. This is how often the right cause came first when the engine was stuck but the API still answered:
@@ -64,7 +88,7 @@ Custom investigations can read Prometheus metrics and Loki logs:
 4. Open **Investigate**, choose **Custom incident**, and enter the same service name.
 5. For a production server (`npm run build && npm start`, or a hosted deployment), also set `INCIDENT_ACCESS_TOKEN`, for example to the output of `openssl rand -hex 32`. Enter the same value in **Access token** on the Investigate page. `npm run dev` does not need it.
 
-Running vLLM? [This guide](./docs/vllm.md) has ready-made queries and a check that notices a stuck engine.
+Running vLLM? [This guide](./docs/vllm.md#connect-it-to-the-investigator) has ready-made queries and a check that notices a stuck engine.
 
 The model can only pick from the metrics you list and supply literal search text; it never writes PromQL or LogQL. Each metric is compared with an earlier baseline, similar log lines are grouped, and supported credential patterns are redacted before evidence reaches the model provider. Failed queries and unconnected sources are recorded in the trace. Without the right token, a production server does not read telemetry: the run continues without live data, and the result says so. [How access works](./docs/self-hosting.md#access-to-live-telemetry). Metric values and log excerpts are sent to your configured model provider, so confirm that is allowed for your data.
 
@@ -110,7 +134,7 @@ By default `sre analyze` uses the public demo, which returns the analysis withou
 
 There are two MCP servers.
 
-**Metrics and logs, on your computer.** `sre mcp` lets Claude Code or another MCP client read the metrics and logs you configured. Your client's model does the investigation, so no other model key is needed. [Install the CLI](#use-it-from-your-terminal-cli), then run this in the folder with your [two settings files](./cli/README.md#settings-for-investigate-and-mcp):
+**Metrics and logs, on your computer.** `sre mcp` lets Claude Code or another MCP client read the metrics and logs you configured. Your client's model does the investigation, so no other model key is needed. [Install the CLI](#use-it-from-your-terminal-cli), then run this in the folder with your [two settings files](./cli/README.md#settings-for-investigate-check-and-mcp):
 
 ```bash
 claude mcp add sre-copilot -- sre mcp --env-file "$PWD/.env.local" --config "$PWD/telemetry.config.json"
@@ -126,6 +150,14 @@ claude mcp add --transport http ai-reliability http://localhost:3000/api/mcp
 ```
 
 Hosted production and preview deployments require `MCP_AUTH_TOKEN` unless the owner explicitly enables public machine API access. If a token is configured, pass the owner-provided token as an Authorization bearer header in your MCP client. Treat incident context and knowledge-base content as sensitive; only connect a deployment you trust. The server exposes seven tools: `search_kb`, `find_similar_incidents`, `list_scenarios`, `get_scenario`, `parse_alert_json`, `get_output_schema`, and `save_incident_analysis`. See [USAGE.md](./USAGE.md#工作流-d-bis在自己的-claude-code-里用mcp-模式--推荐给团队内部) for the full setup.
+
+## When to use something else
+
+- **[HolmesGPT](https://github.com/HolmesGPT/holmesgpt)** connects to many more systems, such as Kubernetes, Datadog and cloud providers, and can run all the time and write to Slack. Use it if you want one agent for all of your infrastructure. This project reads only Prometheus and Loki.
+- **[vLLM Doctor](https://github.com/vllm-doctor/vllm-doctor)** explains queueing, KV cache pressure and latency from a server's metrics, and suggests settings. Use it to tune a server that works.
+- **A plain model call** did as well as this agent [in one of the tests above](#does-it-find-the-cause), and a fixed rule in the other.
+
+What you get here: the model cannot write queries or choose a URL, code checks each citation and copied number before you see the diagnosis, and the tests are published with their failures.
 
 ## Known limitations
 

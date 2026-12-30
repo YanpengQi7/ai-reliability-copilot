@@ -1,10 +1,41 @@
-# Connect a vLLM server
+# vLLM
 
-vLLM can look healthy while its engine is stuck: `/health` says 200 and nothing is queued. These settings add a check that the engine itself has to answer, so the investigator can see the difference. [What we measured](../notes/reports/vllm-fault-eval.md).
+vLLM can look healthy while its engine is stuck: `/health` says 200 and nothing is queued. There are two ways to notice it here. The first needs nothing but Node.js. The second keeps history and lets a model investigate.
+
+## Check a server now
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/YanpengQi7/ai-reliability-copilot/main/cli/bin/vllm.mjs
+node vllm.mjs http://localhost:8000
+```
+
+Give it the address of a server, not of a gateway in front of several. You can name several servers at once. In a clone or with `sre-copilot-cli` 0.3.0 or later, the same command is `sre vllm`.
+
+| Verdict | What it saw | Exit code |
+| --- | --- | --- |
+| `NO PROBLEM FOUND` | the engine answers, nothing waits | 0 |
+| `ENGINE STUCK` | the API server answers, the engine does not, and no tokens are made | 2 |
+| `ENGINE SLOW` | the engine did not answer in time, but tokens are made | 2 |
+| `ENGINE DEAD`, `ENGINE FAILING`, `SLEEPING`, `NOT READY` | the server says so itself | 2 |
+| `OVERLOAD` | the engine works, and requests wait at both reads | 2 |
+| `QUEUE NOT MOVING` | the engine answers, requests wait, and no tokens are made | 2 |
+| `MAYBE STUCK` | no `/health_generate`; requests run, and no tokens are made | 2 |
+| `SERVER NOT ANSWERING`, `SERVER DOWN` | nothing answers, or the connection is refused | 2 |
+| `UNKNOWN`, `UNREACHABLE`, `NOT VLLM` | not enough to decide | 4 |
+
+**Before vLLM 0.35.0** there is no `/health_generate`. Then an idle server and a stuck one look the same from outside, and the check says `UNKNOWN`. Add `--one-token` to ask for one real token. Set `VLLM_API_KEY` if the server needs a key.
+
+**How it was tested.** The [Real vLLM workflow](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/vllm.yml) starts vLLM 0.36.0 and 0.34.0 (CPU build, `facebook/opt-125m`), freezes the engine or the whole server, overloads it and stops it, and compares every verdict. The rules also give the expected answer on ten [recordings](https://github.com/YanpengQi7/inference-outage-lab/tree/main/slo/recorded) of a real vLLM 0.35.0 server. The rules were written after those recordings were known, so that is a regression test, not a blind result.
+
+**What it cannot see.** It has not been tried on a GPU, where a hang can look different from a frozen process. It does not judge speed or the quality of answers. A single step longer than `--timeout` looks like a stuck engine; when in doubt, repeat with a longer one. It looks at one moment, so for a problem that comes and goes, use Prometheus as below.
+
+## Connect it to the investigator
+
+These settings record the same check in Prometheus, so the investigator can see it. [What we measured](../notes/reports/vllm-fault-eval.md).
 
 You need Prometheus and its [blackbox exporter](https://github.com/prometheus/blackbox_exporter).
 
-## 1. Blackbox exporter
+### 1. Blackbox exporter
 
 ```yaml
 # blackbox.yml
@@ -14,7 +45,7 @@ modules:
     timeout: 8s # longer than timeout_s in the Prometheus file
 ```
 
-## 2. Prometheus
+### 2. Prometheus
 
 Use the same `service` label in both jobs. Replace `vllm:8000` and `blackbox:9115` with your addresses.
 
@@ -44,7 +75,7 @@ The check fails on purpose while vLLM's sleep mode is on. It needs vLLM 0.35.0 o
 
 What `/health_generate` does in 0.35.0: an idle engine runs one dummy forward pass, and a busy engine only answers that it is busy. So it notices an engine that has stopped, but not a scheduler that keeps running without serving the waiting requests. For that, look at `requests_waiting` together with `generation_tokens`.
 
-## 3. The investigator
+### 3. The investigator
 
 ```bash
 cp telemetry.vllm.example.json telemetry.config.json
