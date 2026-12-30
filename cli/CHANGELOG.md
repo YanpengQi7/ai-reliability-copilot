@@ -5,6 +5,8 @@
 - Fixed: `sre check` ended with exit code 0 although a query in the telemetry config was wrong. Exit code 2 now covers every failed query, not only a source that cannot be read at all.
 - `sre check` and `sre investigate` say why a read failed, for example the parse error that Prometheus returns, `no org id` from Loki, `ENOTFOUND`, or a refused redirect. This goes to standard error, not to the model.
 - Fixed: `--at 5` read the year 2001. Only ISO 8601 times are accepted now, also by the MCP tools.
+- Fixed: `sre vllm` said `NO PROBLEM FOUND` for a web interface such as Open WebUI, which answers every path with its own page. It now says `NOT VLLM`, with exit code 4.
+- Fixed: `sre vllm` said `No requests are waiting` for a server that shows no vLLM metrics. It now says that it cannot see a queue.
 - Fixed: `sre analyze` said `no input on stdin` when the command before it needed a moment, as in `kubectl logs ... | sre analyze`. It now waits for the end of the input.
 - Fixed: `sre analyze` ignored options that it did not know and sent the text anyway. `sre analyze --help` sent it too, and a mistyped `--no-save` saved an incident. Now it prints the help or an error, and sends nothing.
 - Fixed: `sre analyze` printed a stack trace for a wrong `SRE_COPILOT_URL`, or when no browser could be opened for `--open`.
