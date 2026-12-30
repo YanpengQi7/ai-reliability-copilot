@@ -3,7 +3,7 @@
 ## 0.3.1
 
 - Fixed: `sre vllm` said `OVERLOAD` for a server that kept up with a few very long prompts. Each request waited for only a moment, but both reads of `/metrics` hit such a moment. Now requests must wait at every one of up to five reads. `--json` shows them as `waiting_at_each_read`.
-- Fixed: `sre vllm` said `ENGINE STUCK` and advised a restart for a new server that was only slow with its first token. An engine that has made no token since it started is now `NOT READY`, with the advice to wait first.
+- Fixed: `sre vllm` said `ENGINE STUCK` and advised a restart for a new server that was only slow with its first requests. An engine that has made fewer than 10 tokens since it started is now `NOT READY`, with the advice to wait first.
 
 ## 0.3.0
 

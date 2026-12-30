@@ -88,9 +88,15 @@ const STUCK_STEPS = [
   "Restart it, then use /health_generate (vLLM 0.35.0 or later) as its readiness check. /health can miss this.",
 ];
 
-/** An engine without a single token since its start may only be slow with its first one, so do not advise a restart. */
+const longStep = (timeout) => `One very long step can look the same. If you are not sure, run this again with --timeout ${Math.min(300, timeout * 3)}.`;
+
+/**
+ * The first few requests of a new engine can each take much longer than later ones: on a slow machine 59 seconds for the
+ * first token and more than 20 for the second. So do not call it stuck, or advise a restart, before it has made this many.
+ */
+const WARM_TOKENS = 10;
 const notYet = (timeout) => [
-  `If it started a short time ago, wait and run this again with --timeout ${Math.max(120, Math.min(300, timeout * 3))}. A restart would begin the slow first step again.`,
+  `If it started a short time ago, wait and run this again with --timeout ${Math.max(120, Math.min(300, timeout * 3))}. A restart would begin the slow first steps again.`,
   "If it still does not answer then, treat it as stuck: save `py-spy dump --pid <pid of the EngineCore process>` and the end of the server log, then restart it.",
 ];
 
@@ -119,18 +125,19 @@ export function judge({ health, generate, oneToken, before, after, waits = [befo
   if (reason.reason === "sleeping") return result("sleeping", 2, "The engine is asleep or paused, so it serves nothing. That is normal if somebody did it on purpose, for example for a weight update.", ["If nobody did, wake it up or restart it."]);
   if (reason.reason === "probe_failed") return result("engine_failing", 2, `The engine answers, but its test run on the GPU failed${reason.message ? `: ${reason.message}` : "."}`, ["Read the server log and `dmesg` for GPU errors.", "Stop sending it requests until the test passes."]);
 
-  const neverMadeToken = after?.tokens === 0 && !progress;
+  const isNew = after?.tokens < WARM_TOKENS && !progress;
+  const soFar = `it has made ${after?.tokens ? `only ${after.tokens}` : "no"} token${after?.tokens > 1 ? "s" : ""} since it started. It may still be warming up, or it is stuck.`;
   const noGenerate = generate.status === NONE || reason.reason === "probe_timeout";
   if (noGenerate && progress) return result("engine_slow", 2, `The engine did not answer within ${timeout} seconds, but it was still working through tokens. A single step may take longer than that, or it stopped during this check.`, ["Run this again, with a longer --timeout. If the tokens stop too, the engine is stuck."]);
-  if (noGenerate && neverMadeToken) return result("not_ready", 2, `The engine did not answer within ${timeout} seconds, and it has made no token since it started. It may still be busy with its first step, or it is stuck.${health.status === 200 ? " /health already says 200, so it may get requests that it cannot answer yet." : ""}${ranks(reason)}`, notYet(timeout));
-  if (noGenerate) return result("engine_stuck", 2, `The API server answers, but its engine did not within ${timeout} seconds${made === 0 ? ", and it made no tokens" : ""}.${health.status === 200 ? " /health still says 200, so anything that relies on it keeps sending requests here." : ""}${ranks(reason)}`, [...STUCK_STEPS, `One very long step can look the same. If you are not sure, run this again with --timeout ${Math.min(300, timeout * 3)}.`]);
+  if (noGenerate && isNew) return result("not_ready", 2, `The engine did not answer within ${timeout} seconds, and ${soFar}${health.status === 200 ? " /health already says 200, so it may get requests that it cannot answer yet." : ""}${ranks(reason)}`, notYet(timeout));
+  if (noGenerate) return result("engine_stuck", 2, `The API server answers, but its engine did not within ${timeout} seconds${made === 0 ? ", and it made no tokens" : ""}.${health.status === 200 ? " /health still says 200, so anything that relies on it keeps sending requests here." : ""}${ranks(reason)}`, [...STUCK_STEPS, longStep(timeout)]);
   if (generate.status === 503) return result("not_ready", 2, `The server says it is not ready${reason.reason ? `: ${reason.reason}` : ""}.`, ["If the number of engines is being changed right now, wait for that to finish and run this again."]);
 
   const engineAnswered = generate.status === 200 || oneToken?.status === 200;
   const queued = waits.every(n => n > 0);
   const frozenCounts = made === 0 && !progress;
-  if (oneToken && oneToken.status === NONE && !engineAnswered && neverMadeToken) return result("not_ready", 2, `A request for one token got no answer within ${timeout} seconds, and the engine has made no token since it started. It may still be busy with its first step, or it is stuck.`, notYet(timeout));
-  if (oneToken && oneToken.status === NONE && !progress && !engineAnswered) return result("engine_stuck", 2, `A request for one token got no answer within ${timeout} seconds, and the engine made no tokens in that time.`, STUCK_STEPS);
+  if (oneToken && oneToken.status === NONE && !engineAnswered && isNew) return result("not_ready", 2, `A request for one token got no answer from the engine within ${timeout} seconds, and ${soFar}`, notYet(timeout));
+  if (oneToken && oneToken.status === NONE && !progress && !engineAnswered) return result("engine_stuck", 2, `A request for one token got no answer within ${timeout} seconds, and the engine made no tokens in that time.`, [...STUCK_STEPS, longStep(timeout)]);
   if (frozenCounts && after.running > 0 && !engineAnswered && !oneToken) return result("maybe_stuck", 2, `${after.running} requests are running${queued ? ` and ${after.waiting} are waiting` : ""}, but no tokens were made during this check. The engine is probably stuck, or it is reading a very long prompt.`, ["Run this again with --one-token to be sure.", ...STUCK_STEPS.slice(0, 2)]);
   if (queued && frozenCounts) return result("queue_not_moving", 2, `${after.waiting} requests wait and ${after.running} run, but no tokens were made during this check.${engineAnswered ? " The engine still answers, so a health check does not show this." : ""}`, ["Run this again. Reading a very long prompt can look like this for a while.", "If it stays like this, look in the server log for a request that can never fit in the KV cache.", ...STUCK_STEPS.slice(1, 2)]);
   if (queued) {

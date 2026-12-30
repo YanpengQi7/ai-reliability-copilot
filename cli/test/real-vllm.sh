@@ -32,7 +32,7 @@ prometheus() {
   docker run -d --name prometheus --network host -v "${TMPDIR:-/tmp}/prometheus.yml:/etc/prometheus/prometheus.yml:ro" prom/prometheus >/dev/null
 }
 ask_one() {
-  curl -s -m 600 "$url/v1/completions" -H 'content-type: application/json' -o /dev/null \
+  curl -s -m 900 "$url/v1/completions" -H 'content-type: application/json' -o /dev/null \
     -d '{"model":"m","prompt":"Once upon a time","max_tokens":'"$1"',"ignore_eos":true}'
 }
 ask_long() { # 12 long answers at once; the server runs one at a time
@@ -53,8 +53,9 @@ failed=0
 start
 if [[ ${DOCTOR:-} ]]; then prometheus; fi
 echo "vLLM $(curl -s "$url/version")"
-# The first token of a new server took more than a minute on some of these machines.
+# The first requests of a new server took up to a minute each on some of these machines.
 expect "first token of a new server" "NO PROBLEM FOUND" 0 --one-token --timeout 300
+for _ in 1 2 3; do SECONDS=0; ask_one 10; echo "10 tokens took about ${SECONDS}s"; done
 if [[ $old ]]; then
   expect "healthy, idle" "UNKNOWN" 4
   expect "healthy, idle, one token" "NO PROBLEM FOUND" 0 --one-token

@@ -42,9 +42,9 @@ kubectl get pods -o wide -l app=vllm
 read -r stuck healthy < <(kubectl get pods -l app=vllm -o jsonpath='{.items[*].metadata.name}{"\n"}')
 stuck_ip=$(kubectl get pod "$stuck" -o jsonpath='{.status.podIP}') healthy_ip=$(kubectl get pod "$healthy" -o jsonpath='{.status.podIP}')
 
-# An engine that has never made a token is reported as NOT READY, so let both make some first.
+# An engine that has made fewer than 10 tokens is reported as NOT READY, so let both make some first.
 for pod in "$stuck" "$healthy"; do
-  kubectl exec "$pod" -- python3 -c 'import urllib.request as u; print(u.urlopen(u.Request("http://127.0.0.1:8000/v1/completions", b"{\"model\":\"m\",\"prompt\":\"Hi\",\"max_tokens\":3}", {"content-type": "application/json"}), timeout=600).status)'
+  kubectl exec "$pod" -- python3 -c 'import urllib.request as u; print(u.urlopen(u.Request("http://127.0.0.1:8000/v1/completions", b"{\"model\":\"m\",\"prompt\":\"Hi\",\"max_tokens\":20,\"ignore_eos\":true}", {"content-type": "application/json"}), timeout=600).status)'
 done
 
 one_off "two healthy pods" 0 "NO PROBLEM FOUND  http://$stuck_ip:8000" "NO PROBLEM FOUND  http://$healthy_ip:8000"
