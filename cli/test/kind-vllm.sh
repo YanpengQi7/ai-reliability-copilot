@@ -39,7 +39,7 @@ kubectl create configmap vllm-check --from-file=vllm.mjs
 kubectl apply -f "$root/deploy/vllm-check.yaml"
 kubectl rollout status deployment/vllm --timeout=20m
 kubectl get pods -o wide -l app=vllm
-read -r stuck healthy < <(kubectl get pods -l app=vllm -o jsonpath='{.items[*].metadata.name}')
+read -r stuck healthy < <(kubectl get pods -l app=vllm -o jsonpath='{.items[*].metadata.name}{"\n"}')
 stuck_ip=$(kubectl get pod "$stuck" -o jsonpath='{.status.podIP}') healthy_ip=$(kubectl get pod "$healthy" -o jsonpath='{.status.podIP}')
 
 one_off "two healthy pods" 0 "NO PROBLEM FOUND  http://$stuck_ip:8000" "NO PROBLEM FOUND  http://$healthy_ip:8000"
