@@ -9,6 +9,7 @@
 // better tested on OpenAI.
 
 import OpenAI from "openai";
+import { hasVisionProvider } from "./deployment";
 
 const VISION_MODEL = "gpt-4o-mini";
 
@@ -19,9 +20,7 @@ function getClient(): OpenAI | null {
   return _client;
 }
 
-export function hasVisionProvider(): boolean {
-  return Boolean(process.env.OPENAI_API_KEY);
-}
+export { hasVisionProvider };
 
 const SYSTEM_PROMPT = `You are describing a screenshot for a Site Reliability Engineer responding to an incident.
 

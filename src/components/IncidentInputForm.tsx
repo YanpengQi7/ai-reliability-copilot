@@ -2,6 +2,7 @@
 
 import { apiErrorText } from "@/lib/http";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useFeatures } from "./Features";
 import { useT } from "@/lib/i18n/client";
 import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/messages";
 import { tryParseAlert } from "@/lib/alertParsers";
@@ -54,6 +55,7 @@ export function IncidentInputForm({
   inputError?: string | null;
 }) {
   const t = useT();
+  const { screenshots } = useFeatures();
   const [parseNotice, setParseNotice] = useState<string | null>(null);
   const [visionStatus, setVisionStatus] = useState<VisionStatus>({ kind: "idle" });
   const [importBusy, setImportBusy] = useState(false);
@@ -267,7 +269,7 @@ export function IncidentInputForm({
               {parseNotice}
             </span>
           )}
-          <div className="flex items-center gap-3 mt-1">
+          {screenshots && <div className="flex items-center gap-3 mt-1">
             <label className={`text-xs px-2 py-1 rounded border border-emerald-500/40 text-emerald-300 ${visionStatus.kind === "uploading" ? "cursor-not-allowed opacity-50" : "hover:border-emerald-500/70 cursor-pointer"}`}>
               {t("home.uploadScreenshot")}
               <input
@@ -287,7 +289,7 @@ export function IncidentInputForm({
               {visionStatus.kind === "ok" && <span className="text-xs text-emerald-400">{visionStatus.msg}</span>}
               {visionStatus.kind === "err" && <span className="text-xs text-amber-400">{visionStatus.msg}</span>}
             </span>
-          </div>
+          </div>}
         </label>
 
         <IncidentCredentialReview value={value} onChange={onChange} disabled={disabled} />

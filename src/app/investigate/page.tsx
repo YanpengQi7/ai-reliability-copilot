@@ -268,11 +268,14 @@ export default function InvestigatePage() {
     }
   }, []);
 
-  // /investigate?recording=<scenario> opens a recorded run directly.
+  // /investigate?recording=<scenario> opens a recorded run directly, and ?scenario=<scenario> selects one.
   useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get("recording");
-    const timer = requested && RECORDED_SCENARIOS.includes(requested)
-      ? setTimeout(() => { setSlug(requested); void showRecording(requested); }, 0) : undefined;
+    const params = new URLSearchParams(window.location.search);
+    const recording = params.get("recording"), scenario = params.get("scenario");
+    const timer = setTimeout(() => {
+      if (recording && RECORDED_SCENARIOS.includes(recording)) { setSlug(recording); void showRecording(recording); }
+      else if (scenario && SCENARIO_OPTIONS.some(option => option.slug === scenario)) setSlug(scenario);
+    }, 0);
     return () => {
       clearTimeout(timer);
       abortRef.current?.abort();

@@ -234,6 +234,8 @@ export const MESSAGES: Messages = {
   "scenarios.expected": { en: "expected:", zh: "预期：" },
   "scenarios.showContext": { en: "Show raw context", zh: "展开原始上下文" },
   "scenarios.runWithAI": { en: "Run with AI", zh: "用 AI 分析" },
+  "scenarios.openRecording": { en: "View recorded run", zh: "查看录制的运行" },
+  "scenarios.investigate": { en: "Investigate", zh: "开始调查" },
   "scenarios.running": { en: "Running...", zh: "运行中..." },
 
   // Evals

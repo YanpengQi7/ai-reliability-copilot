@@ -8,6 +8,11 @@ export function isHostedDeployment(): boolean {
     || process.env.VERCEL_ENV === "preview";
 }
 
+/** Screenshots are described by an OpenAI model, whatever model does the analysis. */
+export function hasVisionProvider(): boolean {
+  return Boolean(process.env.OPENAI_API_KEY);
+}
+
 export function requestCanSeeHealthDetails(req: Request): boolean {
   if (!isHostedDeployment()) return true;
   const required = process.env.HEALTHCHECK_TOKEN;

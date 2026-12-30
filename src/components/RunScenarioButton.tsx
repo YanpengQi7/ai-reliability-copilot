@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useT, useLocale } from "@/lib/i18n/client";
 import { readApiError } from "@/lib/http";
+import { RECORDED_SCENARIOS } from "@/lib/recordings";
+import { useFeatures } from "./Features";
 
 export function RunScenarioButton({ slug }: { slug: string }) {
   const router = useRouter();
@@ -11,6 +14,16 @@ export function RunScenarioButton({ slug }: { slug: string }) {
   const locale = useLocale();
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const { savedData } = useFeatures();
+  // A run is saved and then opened as an incident, which a deployment with private data does not show.
+  if (!savedData) {
+    const recorded = RECORDED_SCENARIOS.includes(slug);
+    return (
+      <Link href={`/investigate?${recorded ? "recording" : "scenario"}=${slug}`} className="shrink-0 bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-medium px-3 py-1.5 rounded">
+        {t(recorded ? "scenarios.openRecording" : "scenarios.investigate")}
+      </Link>
+    );
+  }
   return (
     <div className="flex flex-col items-end gap-1">
       <button

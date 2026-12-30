@@ -10,6 +10,7 @@ import { embed, buildSignature } from "@/lib/embeddings";
 import { retrieveContext, formatChunksForPrompt, recordRetrievedChunks } from "@/lib/kb";
 import { apiError } from "@/lib/http";
 import { createRequestContext, safeErrorDetail } from "@/lib/observability";
+import { requestHasIncidentDataAccess } from "@/lib/incidentAccess";
 import { providerErrorResponse } from "@/lib/providerError";
 import { classifyProviderDeadlineFailure, createProviderDeadline, PROVIDER_TIMEOUT_MS } from "@/lib/providerDeadline";
 import { buildAnalysisRecord } from "@/lib/analysisRecord";
@@ -23,6 +24,10 @@ export const maxDuration = 300;
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const ctx = createRequestContext(req, "run_scenario");
   const { slug } = await params;
+  // The result can only be read as a saved incident, so do not pay for one the caller may not open.
+  if (!requestHasIncidentDataAccess(req)) {
+    return ctx.response(apiError(403, "INCIDENT_DATA_PRIVATE", "Scenario runs are saved as incidents, which are private on this deployment. Use /investigate instead.", { requestId: ctx.requestId }));
+  }
   const url = new URL(req.url);
   const options = parseAnalysisOptions(url.searchParams);
   if (!options.ok) {

@@ -3,7 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { getLocale } from "@/lib/i18n/server";
-import { NavProvider } from "@/components/Nav";
+import { FeaturesProvider } from "@/components/Features";
+import { hasVisionProvider } from "@/lib/deployment";
 import { publicIncidentDataEnabled } from "@/lib/incidentAccess";
 import { resolveAppBaseUrl } from "@/lib/appUrl";
 
@@ -72,7 +73,9 @@ export default async function RootLayout({
     >
       <body className="min-h-full flex flex-col">
         <LocaleProvider locale={locale}>
-          <NavProvider showSavedData={publicIncidentDataEnabled()}>{children}</NavProvider>
+          <FeaturesProvider features={{ savedData: publicIncidentDataEnabled(), screenshots: hasVisionProvider() }}>
+            {children}
+          </FeaturesProvider>
         </LocaleProvider>
       </body>
     </html>
