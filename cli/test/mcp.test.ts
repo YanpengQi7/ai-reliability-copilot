@@ -78,6 +78,7 @@ describe("reads", () => {
     ["a URL argument", "get_metrics", { service: "checkout", url: "http://elsewhere" }],
     ["a selector argument", "get_logs", { service: "checkout", selector: '{job=~".+"}' }],
     ["LogQL in the service name", "get_logs", { service: 'checkout"} |= "x' }],
+    ["a time that is not ISO 8601", "get_metrics", { service: "checkout", at: "5" }],
     ["a time in the future", "get_logs", { service: "checkout", at: "2999-01-01T00:00:00Z" }],
   ])("refuses %s before any request", async (_case, tool, args) => {
     expect((await (await connect()).call(tool, args)).isError).toBe(true);

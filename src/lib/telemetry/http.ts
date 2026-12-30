@@ -1,9 +1,11 @@
 import type { TelemetrySource } from "./config";
+import { redactTelemetry } from "./redact";
 
 const TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 4_000_000;
+const MAX_DETAIL_CHARS = 300;
 
-/** GET-only client. Errors name the backend, never its URL, credentials or response body. */
+/** GET-only client. Error messages name the backend, never its URL, credentials or response body. */
 export async function getTelemetry(name: string, source: TelemetrySource, path: string, params: Record<string, string>, signal?: AbortSignal): Promise<unknown> {
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   let body: string;
@@ -17,21 +19,41 @@ export async function getTelemetry(name: string, source: TelemetrySource, path: 
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new TelemetryReadError(`${name} returned HTTP ${response.status}`);
+      const answer = await readLimited(name, response).catch(() => "");
+      throw new TelemetryReadError(`${name} returned HTTP ${response.status}`, backendReason(answer, source));
     }
     body = await readLimited(name, response);
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof TelemetryReadError) throw error;
-    throw new TelemetryReadError(timeout.aborted ? `${name} timed out` : `${name} could not be reached`);
+    throw timeout.aborted ? new TelemetryReadError(`${name} timed out`) : new TelemetryReadError(`${name} could not be reached`, connectionReason(error));
   }
   try { return JSON.parse(body) as unknown; }
   catch { throw new TelemetryReadError(`${name} returned invalid JSON`); }
 }
 
+/** `detail` is what the backend or the network said. It is for the operator's terminal, and must not reach evidence, a model or a web page. */
 export class TelemetryReadError extends Error {
-  constructor(message: string) { super(message); this.name = "TelemetryReadError"; }
+  constructor(message: string, readonly detail?: string) { super(message); this.name = "TelemetryReadError"; }
+}
+
+/** Called once for each configured query that could not be read. */
+export type ReadFailureListener = (query: string, error: unknown) => void;
+
+/** Prometheus explains an error in JSON, Loki in plain text. A web page explains nothing. */
+function backendReason(body: string, source: TelemetrySource): string | undefined {
+  let reason = body.trim();
+  try { const { error } = JSON.parse(reason) as { error?: unknown }; if (typeof error === "string") reason = error; } catch { /* plain text */ }
+  if (!reason || reason.startsWith("<")) return undefined;
+  if (source.authorization) reason = reason.replaceAll(source.authorization.split(/\s+/).at(-1)!, "[REDACTED]");
+  reason = redactTelemetry(reason).replace(/\s+/g, " ");
+  return reason.length > MAX_DETAIL_CHARS ? `${reason.slice(0, MAX_DETAIL_CHARS)}…` : reason;
+}
+
+function connectionReason(error: unknown): string | undefined {
+  const cause = error instanceof Error ? error.cause as { code?: unknown; message?: unknown } | undefined : undefined;
+  if (cause?.message === "unexpected redirect") return "it redirects to another address, which is refused. Set the final address, and check whether it needs a login";
+  return typeof cause?.code === "string" ? cause.code : undefined;
 }
 
 async function readLimited(name: string, response: Response): Promise<string> {

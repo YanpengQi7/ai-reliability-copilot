@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dispatchTool, type DispatchContext } from "../agent/tools";
 import { loadTelemetryConfig, TelemetryFileSchema, type TelemetryConfig } from "./config";
+import type { TelemetryReadError } from "./http";
 import { LiveTelemetryAdapter } from "./liveAdapter";
 import { redactTelemetry } from "./redact";
 
@@ -78,6 +79,19 @@ describe("live Prometheus reads", () => {
     expect(step.status).toBe("error");
     expect(step.observation).toContain("Prometheus could not be reached");
     expect(step.observation).not.toMatch(/prom\.internal|secret-token/);
+  });
+  it("tells only the operator what the backend said, without the credentials", async () => {
+    const failures: [string, string | undefined][] = [];
+    const adapter = new LiveTelemetryAdapter(config, { at, allowInternalKb: false, onFailure: (query, error) => failures.push([query, (error as TelemetryReadError).detail]) });
+    fetchMock.mockImplementation(async url => url.includes("errors") ? Response.json({ status: "error", error: "parse error: unclosed left parenthesis, sent with secret-token" }, { status: 400 }) : vector([{}, "2"]));
+    expect(JSON.stringify(await adapter.read("get_metrics", { service: "checkout" }))).not.toContain("parse error");
+    fetchMock.mockImplementation(async () => new Response("no org id\n", { status: 401 }));
+    await expect(adapter.read("get_logs", { service: "checkout" })).rejects.toThrow(/^Loki returned HTTP 401$/);
+    fetchMock.mockImplementation(async () => new Response("<html>Log in</html>", { status: 403 }));
+    await expect(adapter.read("get_logs", { service: "checkout" })).rejects.toThrow("HTTP 403");
+    fetchMock.mockRejectedValue(new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND loki.internal"), { code: "ENOTFOUND" }) }));
+    await expect(adapter.read("get_logs", { service: "checkout" })).rejects.toThrow(/^Loki could not be reached$/);
+    expect(failures).toEqual([["error_ratio", "parse error: unclosed left parenthesis, sent with [REDACTED]"], ["logs", "no org id"], ["logs", undefined], ["logs", "ENOTFOUND"]]);
   });
   it.each(['x"} or up{a="', "a b", ".*", "$service"])("refuses unsafe service name %s before any request", async service => {
     expect((await run("get_metrics", { service })).status).toBe("error");

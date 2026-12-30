@@ -11,6 +11,7 @@ import { classifyProviderFailure } from "@/lib/providerError";
 import { INPUT_LIMITS } from "@/lib/requestSafety";
 import { forService, loadTelemetryConfig, TelemetryConfigError, type TelemetryConfig } from "@/lib/telemetry/config";
 import { LiveTelemetryAdapter } from "@/lib/telemetry/liveAdapter";
+import type { ReadFailureListener } from "@/lib/telemetry/http";
 import { redactTelemetry } from "@/lib/telemetry/redact";
 
 const INVESTIGATION_TIMEOUT_MS = 240_000;
@@ -48,21 +49,25 @@ export function checkService(service: string | undefined): string {
   return name;
 }
 
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/i;
+
 /** One fixed time for all reads, so a past incident can be looked at later. */
 export function evidenceTime(at: string | undefined): string {
-  const now = new Date(), time = at === undefined ? now : new Date(at);
+  const now = new Date();
+  // new Date("5") is a day in 2001, so a slip would read an empty past without a word.
+  const time = at === undefined ? now : new Date(ISO_TIME.test(at.trim()) ? at.trim() : NaN);
   if (Number.isNaN(time.getTime())) throw new UsageError("The time must be ISO 8601, for example 2026-12-01T12:00:00Z.");
   if (time > now) throw new UsageError("The time must not be in the future.");
   return time.toISOString();
 }
 
-function liveAdapter(telemetry: TelemetryConfig, at: string) {
-  return new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false });
+function liveAdapter(telemetry: TelemetryConfig, at: string, onFailure?: ReadFailureListener) {
+  return new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false, onFailure });
 }
 
 /** One read through the same gate, limits and redaction as the agent's own reads. */
-export function readTelemetry(telemetry: TelemetryConfig, tool: "get_metrics" | "get_logs", input: { service: string } & Record<string, unknown>, at: string, abortSignal?: AbortSignal): Promise<TraceStep> {
-  return dispatchTool(1, tool, input, { ctx: { raw_context: "" }, callCounts: {}, adapter: liveAdapter(telemetry, at), allowInternalKb: false, evidenceAt: at, abortSignal });
+export function readTelemetry(telemetry: TelemetryConfig, tool: "get_metrics" | "get_logs", input: { service: string } & Record<string, unknown>, at: string, abortSignal?: AbortSignal, onFailure?: ReadFailureListener): Promise<TraceStep> {
+  return dispatchTool(1, tool, input, { ctx: { raw_context: "" }, callCounts: {}, adapter: liveAdapter(telemetry, at, onFailure), allowInternalKb: false, evidenceAt: at, abortSignal });
 }
 
 export type InvestigationRequest = {
@@ -74,6 +79,7 @@ export type InvestigationRequest = {
   model?: string;
   signal?: AbortSignal;
   onRead?: (step: TraceStep) => void;
+  onFailure?: ReadFailureListener;
 };
 
 export async function investigateService(telemetry: TelemetryConfig, request: InvestigationRequest): Promise<InvestigationResult> {
@@ -86,7 +92,7 @@ export async function investigateService(telemetry: TelemetryConfig, request: In
     return await investigate({
       input: { service, symptoms: redactTelemetry(symptoms), raw_context: redactTelemetry(context) },
       alertAt: at,
-      adapter: liveAdapter(telemetry, at),
+      adapter: liveAdapter(telemetry, at, request.onFailure),
       allowInternalKb: false,
       language: request.language,
       model: request.model,

@@ -1,6 +1,8 @@
 import type { EvidenceItem } from "@/lib/agent/evidence";
 import type { InvestigationResult, TraceStep } from "@/lib/agent/types";
 import { formatCost } from "@/lib/cost";
+import { safeErrorDetail } from "@/lib/observability";
+import { TelemetryReadError } from "@/lib/telemetry/http";
 
 /** Log lines and model text must not be able to send control sequences to the terminal. */
 export function printable(text: string): string {
@@ -12,6 +14,19 @@ export function describeRead(step: TraceStep): string {
   const count = step.evidence?.length ?? 0;
   const outcome = step.status === "ok" ? `${count} record${count === 1 ? "" : "s"}` : `${step.status}. ${step.observation.split("\n")[0]}`;
   return printable(`${step.tool}${asked ? ` (${asked})` : ""}: ${outcome}`);
+}
+
+export type ReadFailure = { query: string; error: unknown };
+
+/** One line for each reason, with the queries it stopped. */
+export function describeFailures(failures: ReadFailure[]): string[] {
+  const queries = new Map<string, string[]>();
+  for (const { query, error } of failures) {
+    const detail = error instanceof TelemetryReadError ? error.detail : undefined;
+    const reason = `${safeErrorDetail(error)}${detail ? `: ${detail}` : ""}`;
+    queries.set(reason, [...queries.get(reason) ?? [], query]);
+  }
+  return [...queries].map(([reason, names]) => printable(`${names.join(", ")}: ${reason}`));
 }
 
 function evidenceLine(item: EvidenceItem): string {
