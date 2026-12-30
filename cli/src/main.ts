@@ -15,7 +15,8 @@ const EXIT = { ok: 0, usage: 1, failed: 2, timeout: 3, noDiagnosis: 4 };
 const COMMON_HELP = `  --config <file>     telemetry config (default: TELEMETRY_CONFIG)
   --env-file <file>   read settings from this file; existing variables win`;
 const SOURCES_HELP = `  PROMETHEUS_URL, LOKI_URL                        one of them is required
-  PROMETHEUS_AUTHORIZATION, LOKI_AUTHORIZATION    full header value, if needed`;
+  PROMETHEUS_AUTHORIZATION, LOKI_AUTHORIZATION    full header value, if needed
+  PROMETHEUS_ORG_ID, LOKI_ORG_ID                  tenant (X-Scope-OrgID), if needed`;
 
 const HELP = {
   investigate: `sre investigate: diagnose one service from live metrics and logs

@@ -15,7 +15,7 @@ export async function getTelemetry(name: string, source: TelemetrySource, path: 
       // A redirect could forward the query to a host the operator did not configure.
       redirect: "error",
       cache: "no-store",
-      headers: { accept: "application/json", ...(source.authorization ? { authorization: source.authorization } : {}) },
+      headers: { accept: "application/json", ...(source.authorization ? { authorization: source.authorization } : {}), ...(source.orgId ? { "x-scope-orgid": source.orgId } : {}) },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (!response.ok) {

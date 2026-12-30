@@ -58,6 +58,7 @@ npm ci && npm run build:cli
    |---|---|
    | `PROMETHEUS_URL`, `LOKI_URL` | One of them is required |
    | `PROMETHEUS_AUTHORIZATION`, `LOKI_AUTHORIZATION` | Full header value, for example `Bearer ...`. Use credentials that can only read |
+   | `PROMETHEUS_ORG_ID`, `LOKI_ORG_ID` | Tenant, sent as `X-Scope-OrgID`. Needed when Loki answers `no org id`, and for Mimir with tenants |
    | `TELEMETRY_CONFIG` | Path of the telemetry config. `--config <file>` replaces it |
    | `ANALYSIS_MODEL` | `provider:model`, for example `anthropic:claude-sonnet-5-6`, `openai:gpt-4.1-mini` or `ollama:qwen3:8b`. Default: `deepseek:deepseek-flash`. See [choose a model](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/self-hosting.md#choose-a-model) |
    | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `DEEPSEEK_API_KEY` | The key for that model. Not needed for `sre mcp` |
