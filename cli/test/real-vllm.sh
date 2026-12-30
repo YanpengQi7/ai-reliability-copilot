@@ -26,10 +26,11 @@ ask_long() { # 6 long answers at once; the server runs one at a time
   sleep 8
 }
 wait_for() { for _ in $(seq 180); do curl -sf -m 5 "$url/health" >/dev/null && return; sleep 2; done; docker logs vllm | tail -50; exit 1; }
+# Some GitHub runners have a CPU on which half precision and compiling take many minutes.
 start() {
   docker rm -f vllm >/dev/null 2>&1 || true
   docker run -d --name vllm --shm-size 2g -p 8000:8000 -e VLLM_CPU_KVCACHE_SPACE=1 "vllm/vllm-openai-cpu:$version-x86_64" \
-    facebook/opt-125m --served-model-name m --max-num-seqs 1 >/dev/null
+    facebook/opt-125m --served-model-name m --max-num-seqs 1 --dtype float32 --enforce-eager >/dev/null
   wait_for
 }
 
