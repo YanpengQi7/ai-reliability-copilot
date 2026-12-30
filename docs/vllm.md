@@ -17,7 +17,7 @@ Give it the address of a server, not of a gateway in front of several. You can n
 | `ENGINE STUCK` | the API server answers, the engine does not, and no tokens are made | 2 |
 | `ENGINE SLOW` | the engine did not answer in time, but tokens are made; or its check passes, but a real token never came | 2 |
 | `ENGINE DEAD`, `ENGINE FAILING`, `SLEEPING`, `NOT READY` | the server says so itself | 2 |
-| `OVERLOAD` | the engine works, and requests wait at both reads | 2 |
+| `OVERLOAD` | the engine works, and requests wait at each of 5 reads in about 8 seconds | 2 |
 | `QUEUE NOT MOVING` | the engine answers, requests wait, and no tokens are made | 2 |
 | `MAYBE STUCK` | no `/health_generate`; requests run, and no tokens are made | 2 |
 | `SERVER NOT ANSWERING`, `SERVER DOWN` | nothing answers, or the connection is refused | 2 |
@@ -64,7 +64,9 @@ When a check finds a problem or cannot decide, its Job fails, and `kubectl descr
 
 **How it was tested.** The [Real vLLM workflow](https://github.com/YanpengQi7/ai-reliability-copilot/actions/workflows/vllm.yml) starts vLLM 0.36.0 and 0.34.0 (CPU build, `facebook/opt-125m`), freezes the engine or the whole server, overloads it and stops it, and compares every verdict. It also runs the Docker command above, and the Kubernetes command and the CronJob in [kind](https://kind.sigs.k8s.io/) with two vLLM 0.36.0 pods, before and after the engine of one pod is frozen. The rules also give the expected answer on ten [recordings](https://github.com/YanpengQi7/inference-outage-lab/tree/main/slo/recorded) of a real vLLM 0.35.0 server. The rules were written after those recordings were known, so that is a regression test, not a blind result.
 
-**What it cannot see.** It has not been tried on a GPU, where a hang can look different from a frozen process. It does not judge speed or the quality of answers. A single step longer than `--timeout` (20 seconds) looks like a stuck engine. An earlier version used 5 seconds and called a server stuck that was only slow on its first request. When in doubt, repeat with a longer one. It looks at one moment, so for a problem that comes and goes, use Prometheus as below.
+**On a GPU.** Version 0.3.0 also ran on one RTX 5080 with vLLM 0.36.0 and Qwen3-0.6B ([data](https://github.com/YanpengQi7/inference-outage-lab/tree/main/results/gpu-5080)). It called no healthy server stuck, and it found the frozen engine in 10 of 10 checks. But it said `OVERLOAD` in 5 of 35 checks of a server that kept up with 2 to 4 prompts of about 16,000 tokens at a time. There each request waited for only a moment, and both reads of `/metrics` hit such a moment. The version here reads up to 3 more times before it says `OVERLOAD`.
+
+**What it cannot see.** A real GPU hang can look different from a frozen process, and it has not been tried on one, nor with a large model. It does not judge speed or the quality of answers. A single step longer than `--timeout` (20 seconds) looks like a stuck engine. An earlier version used 5 seconds and called a server stuck that was only slow on its first request. When in doubt, repeat with a longer one. It looks at one moment, so for a problem that comes and goes, use Prometheus as below.
 
 ### Compared with vLLM Doctor
 

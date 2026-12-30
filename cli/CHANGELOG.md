@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `sre vllm` said `OVERLOAD` for a server that kept up with a few very long prompts. Each request waited for only a moment, but both reads of `/metrics` hit such a moment. Now requests must wait at every one of up to five reads. `--json` shows them as `waiting_at_each_read`.
+
 ## 0.3.0
 
 - New: `sre vllm` checks whether the engine of a vLLM server still works.

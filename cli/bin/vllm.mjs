@@ -19,7 +19,8 @@ Usage:
   sre vllm http://10.0.0.1:8000 http://10.0.0.2:8000    several replicas
   node vllm.mjs http://localhost:8000                   this file on its own
 
-It reads /health, /health_generate and, twice, /metrics. It changes nothing.
+It reads /health, /health_generate and, twice, /metrics. If requests wait at both
+reads, it reads /metrics up to 3 more times. It changes nothing.
 Point it at each server, not at a gateway in front of several.
 
 Options:
@@ -89,9 +90,10 @@ const STUCK_STEPS = [
 
 /**
  * The first rule that matches decides. `health`, `generate` and `oneToken` are
- * answers from ask(), `before` and `after` are readMetrics() results.
+ * answers from ask(), `before` and `after` are readMetrics() results, and
+ * `waits` is the number of waiting requests at every read.
  */
-export function judge({ health, generate, oneToken, before, after, timeout = 20 }) {
+export function judge({ health, generate, oneToken, before, after, waits = [before?.waiting, after?.waiting], timeout = 20 }) {
   const reason = generate.status === 503 ? parseReason(generate.body) : {};
   const change = (name) => (before?.[name] === undefined || after?.[name] === undefined ? undefined : after[name] - before[name]);
   const made = change("tokens"), read = change("prompt_tokens");
@@ -117,16 +119,16 @@ export function judge({ health, generate, oneToken, before, after, timeout = 20 
   if (generate.status === 503) return result("not_ready", 2, `The server says it is not ready${reason.reason ? `: ${reason.reason}` : ""}.`, ["If the number of engines is being changed right now, wait for that to finish and run this again."]);
 
   const engineAnswered = generate.status === 200 || oneToken?.status === 200;
-  const queued = (before?.waiting ?? 0) > 0 && (after?.waiting ?? 0) > 0;
+  const queued = waits.every(n => n > 0);
   const frozenCounts = made === 0 && !progress;
   if (oneToken && oneToken.status === NONE && !progress && !engineAnswered) return result("engine_stuck", 2, `A request for one token got no answer within ${timeout} seconds, and the engine made no tokens in that time.`, STUCK_STEPS);
   if (frozenCounts && after.running > 0 && !engineAnswered && !oneToken) return result("maybe_stuck", 2, `${after.running} requests are running${queued ? ` and ${after.waiting} are waiting` : ""}, but no tokens were made during this check. The engine is probably stuck, or it is reading a very long prompt.`, ["Run this again with --one-token to be sure.", ...STUCK_STEPS.slice(0, 2)]);
   if (queued && frozenCounts) return result("queue_not_moving", 2, `${after.waiting} requests wait and ${after.running} run, but no tokens were made during this check.${engineAnswered ? " The engine still answers, so a health check does not show this." : ""}`, ["Run this again. Reading a very long prompt can look like this for a while.", "If it stays like this, look in the server log for a request that can never fit in the KV cache.", ...STUCK_STEPS.slice(1, 2)]);
   if (queued) {
     const cacheFull = (after.kv_cache ?? 0) >= 0.9 || (change("preemptions") ?? 0) > 0;
-    return result("overload", 2, `The engine works, but ${after.waiting} requests wait for a place.${cacheFull ? " Its KV cache is nearly full, so the length of the requests is part of the problem." : ""}`, [cacheFull ? "Send it fewer or shorter requests, add a replica, or give the KV cache more memory." : "Send it fewer requests or add a replica. If the KV cache has room, a higher --max-num-seqs lets more requests run at once.", "A short queue that goes away by itself is normal. Run this again to see if it grows."]);
+    return result("overload", 2, `The engine works, but ${after.waiting} requests wait for a place.${cacheFull ? " Its KV cache is nearly full, so the length of the requests is part of the problem." : ""}`, [cacheFull ? "Send it fewer or shorter requests, add a replica, or give the KV cache more memory." : "Send it fewer requests or add a replica. If the KV cache has room and as many requests run as --max-num-seqs allows, a higher value lets more run at once.", "A short queue that goes away by itself is normal. Run this again to see if it grows."]);
   }
-  const queue = after?.waiting > 0 ? `${after.waiting} requests wait now, but none did when this check started. Run it again to see if they stay.` : "No requests are waiting.";
+  const queue = after?.waiting > 0 ? `${after.waiting} requests wait now, but not at every read of this check. Run it again to see if they stay.` : "No requests are waiting.";
   if (oneToken?.status === NONE) return result("engine_slow", 2, `The engine ${generate.status === 200 ? "passes its health check" : "makes tokens"}, but a request for one token got no answer within ${timeout} seconds.`, ["Run this again, with a longer --timeout. The first request after a start can be slow. If it never gets a token, the engine is not serving."]);
   if (engineAnswered) return result("no_problem_found", 0, `The engine answers. ${queue}`, ["If users still wait, look in front of this server: the gateway, the network, or another replica.", "This check does not judge the speed or the quality of answers."]);
   if (oneToken && oneToken.status !== NONE) return result("unknown", 4, `The request for one token was refused with status ${oneToken.status}, so this does not show whether the engine works.`, [oneToken.status === 401 ? "Set VLLM_API_KEY to the key of this server." : `The server said: ${oneToken.body.slice(0, 200)}`]);
@@ -158,14 +160,26 @@ export async function check(base, { timeout = 20, interval = 5, oneToken = false
   ]);
   const before = readMetrics(first.body);
   let after, seconds;
+  const waits = [before?.waiting];
   if (before) {
+    const readAgain = async () => {
+      const at = Math.round((performance.now() - started) / 100) / 10;
+      const metrics = readMetrics((await ask(base, "/metrics", limitMs)).body);
+      if (metrics || !after) { after = metrics; seconds = at; waits.push(metrics?.waiting); }
+      return metrics;
+    };
     await new Promise(done => setTimeout(done, Math.max(0, interval * 1000 - (performance.now() - started))));
-    seconds = Math.round((performance.now() - started) / 100) / 10;
-    after = readMetrics((await ask(base, "/metrics", limitMs)).body);
+    await readAgain();
+    // While vLLM reads a long prompt, the next request waits for a moment, although nothing is wrong. Two reads can
+    // hit two such moments, so a queue counts only if it is there at every one of up to five reads.
+    for (let i = 0; i < 3 && waits.every(n => n > 0); i++) {
+      await new Promise(done => setTimeout(done, interval * 200));
+      if (!(await readAgain())) break;
+    }
   }
-  const { exit, ...verdict } = judge({ health, generate, oneToken: token, before, after, timeout });
+  const { exit, ...verdict } = judge({ health, generate, oneToken: token, before, after, waits, timeout });
   const show = (a) => a && { status: a.status || null, seconds: a.seconds, ...(a.error ? { error: a.error } : {}), ...(a.status === 503 && parseReason(a.body).reason ? { reason: parseReason(a.body).reason } : {}) };
-  return { url: base, exit, ...verdict, checks: { health: show(health), health_generate: show(generate), ...(token ? { one_token: show(token) } : {}) }, metrics: { ...(first.status === 200 ? {} : { problem: first.error ?? `status ${first.status}` }), seconds_between: seconds ?? null, before: before ?? null, after: after ?? null } };
+  return { url: base, exit, ...verdict, checks: { health: show(health), health_generate: show(generate), ...(token ? { one_token: show(token) } : {}) }, metrics: { ...(first.status === 200 ? {} : { problem: first.error ?? `status ${first.status}` }), seconds_between: seconds ?? null, before: before ?? null, after: after ?? null, waiting_at_each_read: before ? waits.map(n => n ?? null) : null } };
 }
 
 /** Accepts what people have at hand: host:port, or a URL that ends in /v1, /health or /metrics. */

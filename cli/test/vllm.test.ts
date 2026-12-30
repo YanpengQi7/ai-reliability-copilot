@@ -26,7 +26,7 @@ const QUICK = ["--interval", "0.2", "--timeout", "1"];
 
 /** A stand-in for a vLLM server. `tokens` is called for every read of /metrics. */
 type Answer = [number, unknown];
-type Fake = { generate?: () => Answer | null; running?: number; waiting?: number; tokens?: () => number; oneToken?: () => Answer | null; seen?: string[] };
+type Fake = { generate?: () => Answer | null; running?: number; waiting?: number | (() => number); tokens?: () => number; oneToken?: () => Answer | null; seen?: string[] };
 const vllm = ({ generate = () => [200, ""], running = 0, waiting = 0, tokens = () => 100, oneToken = () => [200, {}], seen = [] }: Fake): RequestListener => (req, res) => {
   const path = req.url!.split("?")[0];
   seen.push(`${req.method} ${req.url} ${req.headers.authorization ?? ""}`.trim());
@@ -34,7 +34,7 @@ const vllm = ({ generate = () => [200, ""], running = 0, waiting = 0, tokens = (
     : path === "/health_generate" ? generate()
     : path === "/v1/models" ? [200, { data: [{ id: "m" }] }]
     : path === "/v1/completions" ? oneToken()
-    : path === "/metrics" ? [200, `# HELP vllm:num_requests_running x\nvllm:num_requests_running{engine="0",model_name="m"} ${running}.0\nvllm:num_requests_waiting{engine="0",model_name="m"} ${waiting}.0\nvllm:num_requests_waiting_by_reason{engine="0",reason="capacity"} 99.0\nvllm:generation_tokens_total{engine="0",model_name="m"} ${tokens()}\n`]
+    : path === "/metrics" ? [200, `# HELP vllm:num_requests_running x\nvllm:num_requests_running{engine="0",model_name="m"} ${running}.0\nvllm:num_requests_waiting{engine="0",model_name="m"} ${typeof waiting === "function" ? waiting() : waiting}.0\nvllm:num_requests_waiting_by_reason{engine="0",reason="capacity"} 99.0\nvllm:generation_tokens_total{engine="0",model_name="m"} ${tokens()}\n`]
     : [404, ""];
   if (!answer) return; // never answers, like a stuck engine
   res.writeHead(answer[0]);
@@ -99,6 +99,14 @@ describe("sre vllm", () => {
     const ok = { path: "", status: 200, seconds: 0, body: "" };
     const metrics = (waiting: number, tokens: number) => readMetrics(`vllm:num_requests_waiting{engine="0"} ${waiting}\nvllm:generation_tokens_total{engine="0"} ${tokens}`);
     expect(judge({ health: ok, generate: ok, oneToken: undefined, before: metrics(0, 1), after: metrics(5, 9) })).toMatchObject({ verdict: "no_problem_found", summary: expect.stringContaining("5 requests wait now") });
+  });
+  // Seen on an RTX 5080: while vLLM reads one long prompt, the next one waits for about 0.3 seconds.
+  it("does not call short waits a queue, even if the first reads hit them", async () => {
+    const waiting = (...reads: number[]) => () => reads.shift() ?? 0;
+    const answer = await sre([await serve(vllm({ running: 3, waiting: waiting(1, 1, 1, 0), tokens: counting() })), "--json", ...QUICK]);
+    expect(answer.code).toBe(0);
+    expect(JSON.parse(answer.out)[0]).toMatchObject({ verdict: "no_problem_found", metrics: { waiting_at_each_read: [1, 1, 1, 0] } });
+    expect(await sre([await serve(vllm({ running: 3, waiting: waiting(1, 2, 3, 2, 1), tokens: counting() })), ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^OVERLOAD/) });
   });
   it("does not trust a passing health check when a real token never comes", async () => {
     expect(await sre([await serve(vllm({ oneToken: () => null })), "--one-token", ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^ENGINE SLOW[\s\S]*passes its health check/) });
