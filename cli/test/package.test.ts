@@ -1,6 +1,8 @@
 // Runs the commands from the packed and installed npm package, not from the source.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -95,6 +97,7 @@ describe("sre investigate", () => {
     ["no service", [], {}, "Name the service"],
     ["PromQL as the service", ["--service", 'x"} or up{a="'], {}, "not allowed in telemetry queries"],
     ["a raw query option", ["--service", "checkout", "--query", "up"], {}, "Unknown option '--query'"],
+    ["a time that is not ISO 8601", ["--service", "checkout", "--at", "5"], {}, "must be ISO 8601"],
     ["a future time", ["--service", "checkout", "--at", "2999-01-01T00:00:00Z"], {}, "future"],
     ["no source", ["--service", "checkout"], { PROMETHEUS_URL: "", LOKI_URL: "" }, "Set PROMETHEUS_URL, LOKI_URL or both"],
     ["no config", ["--service", "checkout"], { TELEMETRY_CONFIG: "" }, "--config <file>"],
@@ -115,6 +118,14 @@ describe("sre investigate", () => {
     fakes.reset();
     expect(await sre(["investigate", "--service", "checkout"], { ...live(), PROMETHEUS_URL: "http://127.0.0.1:9", LOKI_URL: "" })).toMatchObject({ code: 2, err: expect.stringContaining("No metrics or logs could be read") });
     expect(await sre(["investigate", "--service", "chekout"], live())).toMatchObject({ code: 4, err: expect.stringContaining("Check the service name") });
+  });
+  it("says why a query failed, but not to the model", async () => {
+    fakes.state.brokenQuery = "errors";
+    const { code, err } = await sre(["investigate", "--service", "checkout"], live());
+    expect(code).toBe(0);
+    expect(err).toContain("could not read error_ratio: Prometheus returned HTTP 400: invalid parameter");
+    expect(JSON.stringify(fakes.modelRequests)).toContain("error_ratio: query failed");
+    expect(JSON.stringify(fakes.modelRequests)).not.toContain("parse error");
   });
   it("withholds a diagnosis that cites evidence it was not given", async () => {
     const answer = fakes.state.answer;
@@ -137,6 +148,21 @@ describe("sre check", () => {
     expect(out).toContain("timeout acquiring connection");
     expect(out).not.toContain(FAKE_SECRET);
     expect(fakes.modelRequests).toEqual([]);
+  });
+  it("fails when one of several queries is wrong, and says why", async () => {
+    fakes.state.brokenQuery = "errors";
+    const { code, out, err } = await sre(["check", "--service", "checkout"], sources());
+    expect(code).toBe(2);
+    expect(out).toContain("pool_in_use = 100 connections");
+    expect(err).toBe('error: error_ratio: Prometheus returned HTTP 400: invalid parameter "query": 1:9: parse error: unclosed left parenthesis\n');
+  });
+  it("gives one reason once for all queries it stopped, and names a refused redirect", async () => {
+    expect((await sre(["check", "--service", "checkout"], { ...sources(), PROMETHEUS_URL: "http://127.0.0.1:9", LOKI_URL: "" })).err).toMatch(/^error: error_ratio, pool_in_use: Prometheus could not be reached.*\n$/);
+    const login = createServer((_req, res) => { res.writeHead(302, { location: "/login" }); res.end(); });
+    await new Promise<void>(done => login.listen(0, "127.0.0.1", done));
+    const { err } = await sre(["check", "--service", "checkout"], { ...sources(), PROMETHEUS_URL: `http://127.0.0.1:${(login.address() as AddressInfo).port}` });
+    login.close();
+    expect(err).toContain("redirects to another address");
   });
   it("separates a source without data from one that cannot be read", async () => {
     expect(await sre(["check", "--service", "chekout"], sources())).toMatchObject({ code: 4, err: expect.stringContaining("Check the service name") });

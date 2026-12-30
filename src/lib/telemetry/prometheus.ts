@@ -3,7 +3,7 @@ import { z } from "zod";
 import { evidenceItem, formatEvidence, type EvidenceItem } from "../agent/evidence";
 import { EVIDENCE_BUDGET_CHARS } from "../agent/tools";
 import { forService, type TelemetryConfig, type TelemetrySource } from "./config";
-import { getTelemetry, TelemetryReadError } from "./http";
+import { getTelemetry, TelemetryReadError, type ReadFailureListener } from "./http";
 import { redactTelemetry } from "./redact";
 
 const MAX_SERIES_PER_METRIC = 5;
@@ -42,7 +42,7 @@ async function instant(source: TelemetrySource, query: string, atMs: number, sco
 
 const show = (value: number) => Number.isFinite(value) ? String(value) : `${value} (not a usable number)`;
 
-export async function readPrometheusMetrics(config: TelemetryConfig & { prometheus: TelemetrySource }, opts: { service: string; filter?: string; at: string; signal?: AbortSignal }): Promise<EvidenceItem[]> {
+export async function readPrometheusMetrics(config: TelemetryConfig & { prometheus: TelemetrySource }, opts: { service: string; filter?: string; at: string; signal?: AbortSignal; onFailure?: ReadFailureListener }): Promise<EvidenceItem[]> {
   const atMs = Date.parse(opts.at), baselineMs = atMs - config.baseline_minutes * 60_000;
   const observed = new Date(atMs).toISOString(), filter = opts.filter?.trim().toLowerCase();
   const metrics = config.metrics.filter(m => !filter || `${m.name} ${m.description ?? ""}`.toLowerCase().includes(filter));
@@ -62,6 +62,8 @@ export async function readPrometheusMetrics(config: TelemetryConfig & { promethe
       instant(config.prometheus, query, baselineMs, scope, opts.signal),
     ]);
     opts.signal?.throwIfAborted();
+    if (current.status === "rejected") opts.onFailure?.(metric.name, current.reason);
+    else if (baseline.status === "rejected") opts.onFailure?.(`${metric.name} (${config.baseline_minutes}m earlier)`, baseline.reason);
     // One broken query must be visible instead of looking like a healthy metric.
     if (current.status === "rejected") return { error: current.reason as unknown, readings: [], gap: `${metric.name}: query failed, so its value is unknown.` };
     if (!current.value.length) return { readings: [], gap: `${metric.name}: no samples at this time. Absence is not evidence of health.` };

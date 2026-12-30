@@ -7,6 +7,7 @@ config({ path: ".env.local" });
 
 import { dispatchTool, type DispatchContext } from "../src/lib/agent/tools";
 import { loadTelemetryConfig } from "../src/lib/telemetry/config";
+import { TelemetryReadError } from "../src/lib/telemetry/http";
 import { LiveTelemetryAdapter } from "../src/lib/telemetry/liveAdapter";
 
 async function main() {
@@ -20,8 +21,13 @@ async function main() {
   if (!telemetry) throw new Error("No live source configured. Set PROMETHEUS_URL or LOKI_URL in .env.local.");
 
   const at = when.toISOString();
-  const context: DispatchContext = { ctx: { raw_context: "" }, callCounts: {}, evidenceAt: at, adapter: new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false }) };
   let failed = false;
+  const onFailure = (query: string, error: unknown) => {
+    failed = true;
+    const detail = error instanceof TelemetryReadError && error.detail ? `: ${error.detail}` : "";
+    console.error(`error: ${query}: ${error instanceof Error ? error.message : error}${detail}`);
+  };
+  const context: DispatchContext = { ctx: { raw_context: "" }, callCounts: {}, evidenceAt: at, adapter: new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false, onFailure }) };
   const reads: [string, Record<string, unknown>][] = [];
   if (telemetry.prometheus) reads.push(["get_metrics", { service, filter: query }]);
   if (telemetry.loki) reads.push(["get_logs", { service, query }]);

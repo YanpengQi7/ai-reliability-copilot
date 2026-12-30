@@ -68,6 +68,8 @@ npm ci && npm run build:cli
    sre check --env-file .env.local --config telemetry.config.json --service checkout
    ```
 
+   If a query fails, it prints the reason and ends with exit code 2.
+
 ## sre investigate
 
 ```bash
