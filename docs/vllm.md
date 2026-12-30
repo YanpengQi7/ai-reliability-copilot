@@ -15,7 +15,7 @@ Give it the address of a server, not of a gateway in front of several. You can n
 | --- | --- | --- |
 | `NO PROBLEM FOUND` | the engine answers, nothing waits | 0 |
 | `ENGINE STUCK` | the API server answers, the engine does not, and no tokens are made | 2 |
-| `ENGINE SLOW` | the engine did not answer in time, but tokens are made | 2 |
+| `ENGINE SLOW` | the engine did not answer in time, but tokens are made; or its check passes, but a real token never came | 2 |
 | `ENGINE DEAD`, `ENGINE FAILING`, `SLEEPING`, `NOT READY` | the server says so itself | 2 |
 | `OVERLOAD` | the engine works, and requests wait at both reads | 2 |
 | `QUEUE NOT MOVING` | the engine answers, requests wait, and no tokens are made | 2 |

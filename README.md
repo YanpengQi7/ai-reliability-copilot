@@ -15,7 +15,7 @@ A read-only agent collects metrics, logs, deploys and runbooks. It returns likel
 
 ## Run vLLM? Check it now
 
-A vLLM server can answer `/health` with 200 while its engine is stuck and no request gets a token. This tells you in 5 to 10 seconds. It needs Node.js 20.12 or later and the address of the server. It uses no model, no Prometheus and no API key:
+A vLLM server can answer `/health` with 200 while its engine is stuck and no request gets a token. This tells you in about 5 seconds, or 20 if the engine does not answer. It needs Node.js 20.12 or later and the address of the server. It uses no model, no Prometheus and no API key:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/YanpengQi7/ai-reliability-copilot/main/cli/bin/vllm.mjs
@@ -23,14 +23,14 @@ node vllm.mjs http://localhost:8000
 ```
 
 ```text
-ENGINE STUCK  http://localhost:8000
+ENGINE STUCK  http://127.0.0.1:8000
 
-The API server answers, but its engine did not within 5 seconds, and it made no tokens. /health still says 200, so anything that relies on it keeps sending requests here. Engine ranks without an answer: 0.
+The API server answers, but its engine did not within 20 seconds, and it made no tokens. /health still says 200, so anything that relies on it keeps sending requests here. Engine ranks without an answer: 0.
 
 Seen
-  /health          200 after 0.003s
-  /health_generate 503 probe_timeout after 5.003s
-  /metrics         0 running, 0 waiting, 0 tokens made in 5s, KV cache 0% full
+  /health          200 after 0.005s
+  /health_generate 503 probe_timeout after 20.005s
+  /metrics         0 running, 0 waiting, 0 tokens made in 20.1s, KV cache 0% full
 ```
 
 That is the start of the output for a real vLLM 0.36.0 server whose engine was frozen on purpose.

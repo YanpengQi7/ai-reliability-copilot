@@ -100,6 +100,9 @@ describe("sre vllm", () => {
     const metrics = (waiting: number, tokens: number) => readMetrics(`vllm:num_requests_waiting{engine="0"} ${waiting}\nvllm:generation_tokens_total{engine="0"} ${tokens}`);
     expect(judge({ health: ok, generate: ok, oneToken: undefined, before: metrics(0, 1), after: metrics(5, 9) })).toMatchObject({ verdict: "no_problem_found", summary: expect.stringContaining("5 requests wait now") });
   });
+  it("does not trust a passing health check when a real token never comes", async () => {
+    expect(await sre([await serve(vllm({ oneToken: () => null })), "--one-token", ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^ENGINE SLOW[\s\S]*passes its health check/) });
+  });
   it("sends only GET requests to a healthy server, and never the API key", async () => {
     const seen: string[] = [];
     expect(await sre([await serve(vllm({ running: 1, tokens: counting(), seen })), ...QUICK], { VLLM_API_KEY: "k" })).toMatchObject({ code: 0, out: expect.stringMatching(/^NO PROBLEM FOUND/) });

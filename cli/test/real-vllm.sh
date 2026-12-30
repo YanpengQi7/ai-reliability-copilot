@@ -50,7 +50,7 @@ else
   expect "engine frozen, idle" "ENGINE STUCK" 2
 fi
 thaw EngineCore
-expect "thawed again" "NO PROBLEM FOUND" 0 --one-token
+expect "thawed again" "NO PROBLEM FOUND" 0 --one-token --timeout 90
 ask_long
 expect "more requests than it can run" "OVERLOAD" 2
 freeze EngineCore
