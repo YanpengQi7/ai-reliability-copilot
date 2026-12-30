@@ -11,7 +11,15 @@ import { readFileSync } from "node:fs";
 
 const [cmd, ...args] = process.argv.slice(2);
 
-if (cmd === "analyze") {
+// `sre ... | head` closes the pipe early. Stop quietly then, with the exit code of SIGPIPE.
+process.stdout.on("error", (error) => {
+  if (error.code !== "EPIPE") throw error;
+  process.exit(141);
+});
+
+if (cmd === "analyze" && (args.includes("--help") || args.includes("-h"))) {
+  printHelp();
+} else if (cmd === "analyze") {
   await import("./analyze.mjs");
 } else if (cmd === "vllm") {
   process.exitCode = await (await import("./vllm.mjs")).run(args);

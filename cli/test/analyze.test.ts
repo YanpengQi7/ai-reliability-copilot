@@ -13,7 +13,7 @@ async function serve(handler: RequestListener): Promise<string> {
   close = () => { server.close(); };
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
-function sre(args: string[], env: Record<string, string> = {}) {
+function sre(args: string[], env: Record<string, string> = {}, inputAfterMs = 0) {
   return new Promise<{ code: number | null; out: string; err: string }>(done => {
     const clean = { ...process.env };
     delete clean.SRE_COPILOT_URL; delete clean.SRE_COPILOT_SECRET;
@@ -22,7 +22,8 @@ function sre(args: string[], env: Record<string, string> = {}) {
     child.stdout.on("data", d => { out += d; });
     child.stderr.on("data", d => { err += d; });
     child.on("close", code => done({ code, out, err }));
-    child.stdin.end("checkout p99 latency is 8s since 14:02 UTC");
+    child.stdin.on("error", () => {}); // it may exit without reading
+    setTimeout(() => child.stdin.end("checkout p99 latency is 8s since 14:02 UTC"), inputAfterMs);
   });
 }
 
@@ -57,5 +58,39 @@ describe("sre analyze", () => {
     const url = await serve((req, res) => { path = req.url!; res.statusCode = 503; res.end("{}"); });
     expect(await sre([], { SRE_COPILOT_URL: url })).toMatchObject({ code: 2, err: expect.stringContaining("SRE_COPILOT_SECRET") });
     expect(path).toBe("/api/webhook/alert");
+  });
+  it("waits for a command that prints its text late", async () => {
+    const url = await serve((_req, res) => res.end(JSON.stringify(analysis)));
+    expect(await sre(["--no-save"], { SRE_COPILOT_URL: url }, 700)).toMatchObject({ code: 0, out: expect.stringContaining("Pool exhausted") });
+  });
+  it.each([
+    ["--help", ["--help"], 0, "--no-save"],
+    ["a mistyped option", ["--no-sav"], 1, "Unknown option '--no-sav'"],
+    ["a file name", ["alert.json"], 1, "sre analyze < alert.json"],
+  ])("sends nothing for %s", async (_case, args, code, message) => {
+    let requests = 0;
+    const url = await serve((_req, res) => { requests++; res.end("{}"); });
+    const result = await sre(args, { SRE_COPILOT_URL: url });
+    expect(result.code).toBe(code);
+    expect(result.out + result.err).toContain(message);
+    expect(requests).toBe(0);
+  });
+  it.each(["localhost:3000", "copilot.example.com"])("explains the wrong server address %s", async url => {
+    expect(await sre([], { SRE_COPILOT_URL: url })).toMatchObject({ code: 1, out: "", err: expect.stringMatching(/^error: SRE_COPILOT_URL must be a URL.*\n$/) });
+  });
+  it("explains an answer that is not from a copilot server", async () => {
+    const url = await serve((_req, res) => res.end("<html>Log in</html>"));
+    expect(await sre([], { SRE_COPILOT_URL: url })).toMatchObject({ code: 2, out: "", err: expect.stringMatching(/^error: .*Check SRE_COPILOT_URL\.\n$/) });
+  });
+  it("prints no control characters when its output is not a terminal", async () => {
+    const url = await serve((_req, res) => res.end(JSON.stringify({ ...analysis, summary: "Pool \u001b]0;title\u0007exhausted" })));
+    const { out } = await sre(["--no-save"], { SRE_COPILOT_URL: url });
+    expect(out).toContain("Pool ]0;titleexhausted");
+    expect(out).not.toMatch(/[\u001b\u0007]/);
+  });
+  it("keeps the result when no browser can be opened", async () => {
+    let base = "";
+    base = await serve((req, res) => { res.end(JSON.stringify(req.method === "POST" ? { incident_id: "i1", source: "raw", url: `${base}/incidents/i1` } : { analysis })); });
+    expect(await sre(["--open"], { SRE_COPILOT_URL: base, PATH: "/nonexistent" })).toMatchObject({ code: 0, out: expect.stringContaining("Pool exhausted"), err: expect.stringContaining("could not open a browser") });
   });
 });

@@ -74,6 +74,19 @@ describe("sre investigate", () => {
     expect(code).toBe(0);
     expect(JSON.parse(out)).toMatchObject({ language: "zh", validation: "passed", diagnosis: { conclusion_status: "supported" }, trace: [{ tool: "get_metrics", status: "ok" }, { tool: "get_logs", status: "ok" }] });
   });
+  it("stops quietly when the reader of its output stops", async () => {
+    const answer = fakes.state.answer;
+    fakes.state.answer = request => ({ ...answer(request) as object, ...(Array.isArray(request.input.evidence) ? {} : { missing_information: Array(20_000).fill("deploy history") }) });
+    const { err } = await new Promise<{ err: string }>(done => {
+      const child = spawn(join(dir, "app/node_modules/.bin/sre"), ["investigate", "--service", "checkout"], { cwd: join(dir, "app"), env: { ...cleanEnv(), ...live() } as unknown as NodeJS.ProcessEnv });
+      let err = "";
+      child.stderr.on("data", d => { err += d; });
+      child.stdout.once("data", () => child.stdout.destroy());
+      child.on("close", () => done({ err }));
+    });
+    expect(err).toContain("investigating checkout");
+    expect(err).not.toContain("EPIPE");
+  });
   it("reads a past incident at one fixed time", async () => {
     const { out } = await sre(["investigate", "--service", "checkout", "--at", "2026-12-01T12:00:00Z", "--json"], live());
     expect(new Set(JSON.parse(out).evidence.filter((e: { kind: string }) => e.kind === "metric").map((e: { observed_at: string }) => e.observed_at))).toEqual(new Set(["2026-12-01T12:00:00.000Z"]));

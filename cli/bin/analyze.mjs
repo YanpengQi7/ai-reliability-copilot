@@ -15,29 +15,47 @@
 //   SRE_COPILOT_SECRET  webhook secret if the server has WEBHOOK_SECRET set
 
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { text as readAll } from "node:stream/consumers";
+import { parseArgs } from "node:util";
 
 const DEFAULT_URL = "https://ai-reliability-copilot.vercel.app";
 const POLL_INTERVAL_MS = 2000;
 const POLL_TIMEOUT_MS = 90_000;
 
-const flags = new Set(process.argv.slice(3));
-const openBrowser = flags.has("--open");
-const jsonOut = flags.has("--json");
-const noWait = flags.has("--no-wait");
+// Everything here is checked before the text leaves this computer. A mistyped
+// --no-save must not save an incident.
+let flags;
+try {
+  flags = parseArgs({ args: process.argv.slice(3), strict: true, allowPositionals: false, options: { open: { type: "boolean" }, json: { type: "boolean" }, "no-wait": { type: "boolean" }, "no-save": { type: "boolean" } } }).values;
+} catch (e) {
+  console.error(`error: ${e.message}\n       To send a file, use \`sre analyze < alert.json\`. Run \`sre analyze --help\` for usage.`);
+  process.exit(1);
+}
+const openBrowser = flags.open;
+const jsonOut = flags.json;
+const noWait = flags["no-wait"];
 
-const base = (process.env.SRE_COPILOT_URL ?? DEFAULT_URL).replace(/\/$/, "");
+const ownServer = process.env.SRE_COPILOT_URL?.trim();
+const base = (ownServer || DEFAULT_URL).replace(/\/$/, "");
+if (!/^https?:\/\//i.test(base) || !URL.canParse(base)) {
+  console.error("error: SRE_COPILOT_URL must be a URL that starts with http:// or https://.");
+  process.exit(1);
+}
+if (new URL(base).username || new URL(base).password) {
+  console.error("error: leave user names and passwords out of SRE_COPILOT_URL. Set SRE_COPILOT_SECRET if the server needs a secret.");
+  process.exit(1);
+}
 const secret = process.env.SRE_COPILOT_SECRET;
 // Saving goes through the webhook, which the public demo keeps closed. Without
 // a server or secret of your own, use the public analysis endpoint instead.
-const noSave = flags.has("--no-save") || (!process.env.SRE_COPILOT_URL && !secret);
+const noSave = flags["no-save"] || (!ownServer && !secret);
 
 if (noSave && (openBrowser || noWait)) {
   console.error("error: --open and --no-wait need a saved incident. Set SRE_COPILOT_URL to your own server (and SRE_COPILOT_SECRET if it requires one).");
   process.exit(1);
 }
 
-const body = readStdin();
+const body = await readStdin();
 if (!body || body.trim().length < 5) {
   console.error("error: no input on stdin. Pipe alert JSON or notes into `sre analyze`.");
   console.error("       example: pbpaste | sre analyze");
@@ -61,23 +79,28 @@ const submit = await fetch(webhookUrl, {
     ...(secret ? { authorization: `Bearer ${secret}` } : {}),
   },
   body,
+  signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
 }).catch((e) => {
-  console.error(`error: cannot reach ${base}: ${e?.message ?? e}`);
+  console.error(`error: ${e?.name === "TimeoutError" ? `no answer from ${base} within ${POLL_TIMEOUT_MS / 1000}s` : `cannot reach ${base}: ${e?.cause?.code ?? e?.message ?? e}`}`);
   process.exit(2);
 });
 
 if (!submit.ok) {
   const text = await submit.text().catch(() => "");
-  console.error(`error: webhook returned ${submit.status}: ${text.slice(0, 500)}`);
+  console.error(`error: webhook returned ${submit.status}: ${printable(text.slice(0, 500))}`);
   if (submit.status === 401 || submit.status === 503) console.error("       Set SRE_COPILOT_SECRET to the server's WEBHOOK_SECRET, or use --no-save.");
   process.exit(2);
 }
 
-const submitted = await submit.json();
-const incidentId = submitted.incident_id;
-const incidentUrl = submitted.url ?? `${base}/incidents/${incidentId}`;
+const submitted = await submit.json().catch(() => null);
+const incidentId = submitted?.incident_id;
+if (!incidentId) {
+  console.error(`error: the answer of ${base} is not from a copilot server. Check SRE_COPILOT_URL.`);
+  process.exit(2);
+}
+const incidentUrl = printable(submitted.url ?? `${base}/incidents/${incidentId}`);
 
-console.error(`✓ submitted [${submitted.source}] → ${incidentUrl}`);
+console.error(`✓ submitted [${printable(String(submitted.source))}] → ${incidentUrl}`);
 
 if (openBrowser) openUrl(incidentUrl);
 
@@ -134,23 +157,24 @@ async function analyzeWithoutSaving(text) {
     if (!r.ok) {
       let message = raw.slice(0, 500);
       try { message = JSON.parse(raw).message ?? message; } catch { /* not JSON */ }
-      fail(`server returned ${r.status}: ${message}`);
+      fail(`server returned ${r.status}: ${printable(String(message))}`);
     }
   } catch (e) {
-    fail(e?.name === "TimeoutError" ? `no complete answer within ${POLL_TIMEOUT_MS / 1000}s` : `request to ${base} failed: ${e?.message ?? e}`);
+    fail(e?.name === "TimeoutError" ? `no complete answer within ${POLL_TIMEOUT_MS / 1000}s` : `request to ${base} failed: ${e?.cause?.code ?? e?.message ?? e}`);
   }
   // Token usage follows the JSON after an ASCII record separator (src/lib/streamUsage.ts).
   try { return JSON.parse(raw.split("\x1e")[0]); }
   catch { return fail("the server's answer was incomplete. Try again."); }
 }
 
-function readStdin() {
-  if (process.stdin.isTTY) return "";
-  try {
-    return readFileSync(0, "utf8");
-  } catch {
-    return "";
-  }
+/** Waits for the end of the input: a command such as `kubectl logs` can take a while to print. */
+async function readStdin() {
+  return process.stdin.isTTY ? "" : readAll(process.stdin);
+}
+
+/** Text from the server or its model must not be able to control the terminal. */
+function printable(text) {
+  return text.replace(/\t/g, " ").replace(/[^\P{Cc}\n]/gu, "");
 }
 
 function sleep(ms) {
@@ -162,15 +186,19 @@ function openUrl(u) {
     process.platform === "darwin" ? "open"
     : process.platform === "win32" ? "start"
     : "xdg-open";
-  spawn(cmd, [u], { detached: true, stdio: "ignore" }).unref();
+  const child = spawn(cmd, [u], { detached: true, stdio: "ignore" });
+  child.on("error", () => console.error("note: could not open a browser."));
+  child.unref();
 }
 
-function printAnalysis(a, url) {
+function printAnalysis(answer, url) {
+  const a = JSON.parse(JSON.stringify(answer), (_key, value) => (typeof value === "string" ? printable(value) : value));
+  const color = (code) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[${code}m` : "");
   const sev = a.severity ?? "?";
-  const sevColor = sev === "SEV1" ? "\x1b[31m" : sev === "SEV2" ? "\x1b[33m" : "\x1b[36m";
-  const dim = "\x1b[2m";
-  const bold = "\x1b[1m";
-  const reset = "\x1b[0m";
+  const sevColor = color(sev === "SEV1" ? 31 : sev === "SEV2" ? 33 : 36);
+  const dim = color(2);
+  const bold = color(1);
+  const reset = color(0);
 
   console.log(`${sevColor}${bold}[${sev}]${reset} ${a.summary ?? ""}`);
   if (a.severity_reasoning) console.log(`${dim}${a.severity_reasoning}${reset}`);
