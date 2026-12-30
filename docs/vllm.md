@@ -82,7 +82,7 @@ We ran version 0.10.0 with its default settings on the same vLLM 0.36.0 server (
 | whole server frozen | `SERVER NOT ANSWERING` | cannot read metrics, exit code 2 | healthy, all values `n/a` |
 | server removed | `SERVER DOWN` | cannot read metrics, exit code 2 | healthy, all values `n/a` |
 
-- **Is it broken?** Use `sre vllm`, or an alert on `/health_generate`. Metrics alone show a stuck engine as an idle or a busy one.
+- **Is it broken?** Use `sre vllm`, or an alert on `/health_generate`. One look at the metrics shows a stuck engine as an idle or a busy one.
 - **It works, but why is it slow?** Use Doctor with Prometheus. It measures latency, cache use and differences between replicas, and gives more advice. `sre vllm` measures none of that.
 - vLLM 0.34.0 has no `/health_generate`. There `sre vllm` said `UNKNOWN` for the idle and the idle frozen server until we added `--one-token`, and `MAYBE STUCK` for the busy frozen one.
 
