@@ -154,6 +154,19 @@ describe("sre vllm", () => {
     expect(await sre([silent, ...QUICK])).toMatchObject({ code: 2, out: expect.stringMatching(/^SERVER NOT ANSWERING[\s\S]*\/metrics +no answer/) });
     expect(await sre([other, ...QUICK])).toMatchObject({ code: 4, out: expect.stringMatching(/^NOT VLLM/) });
   });
+  it("does not call a web interface that answers every path a healthy server", async () => {
+    // Open WebUI has its own /health and shows its page for every path that it does not know.
+    const page = await serve((req, res) => { res.end(req.url === "/health" ? '{"status":true}' : "<!doctype html><title>Chat</title>"); });
+    expect(await sre([page, ...QUICK])).toMatchObject({ code: 4, out: expect.stringMatching(/^NOT VLLM[\s\S]*not of a web interface/) });
+    expect(await sre([page, "--one-token", ...QUICK])).toMatchObject({ code: 4, out: expect.stringMatching(/^NOT VLLM/) });
+  });
+  it("does not say that nothing waits when it cannot see that", async () => {
+    const quiet = await serve((_req, res) => { res.end(); });
+    const { code, out } = await sre([quiet, ...QUICK]);
+    expect(code).toBe(0);
+    expect(out).toContain("cannot see a queue");
+    expect(out).not.toContain("No requests are waiting");
+  });
   it("checks several replicas and prints JSON", async () => {
     const { code, out } = await sre([await serve(vllm({})), await serve(vllm({ generate: timedOut })), "--json", ...QUICK]);
     expect(code).toBe(2);

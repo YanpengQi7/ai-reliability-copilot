@@ -100,6 +100,9 @@ const notYet = (timeout) => [
   "If it still does not answer then, treat it as stuck: save `py-spy dump --pid <pid of the EngineCore process>` and the end of the server log, then restart it.",
 ];
 
+/** Web interfaces such as Open WebUI answer every path with status 200 and their own page. vLLM never answers with a page. */
+const isPage = (answer) => answer?.status === 200 && /^\s*</.test(answer.body);
+
 /**
  * The first rule that matches decides. `health`, `generate` and `oneToken` are
  * answers from ask(), `before` and `after` are readMetrics() results, and
@@ -121,6 +124,7 @@ export function judge({ health, generate, oneToken, before, after, waits = [befo
     return result("unreachable", 4, "Could not connect to this address.", ["Check the name and the port."]);
   }
   if (!after && !before && [health, generate].every(a => a.status === 404)) return result("not_vllm", 4, "This does not look like a vLLM server: it has no /health and no vLLM metrics.", ["Give the address of the vLLM server itself, without a path."]);
+  if (!after && !before && [health, generate, oneToken].some(isPage)) return result("not_vllm", 4, "This does not look like a vLLM server: it answers with a web page and has no vLLM metrics.", ["Give the address of the vLLM server itself, not of a web interface or a gateway in front of it."]);
   if (reason.reason === "engine_dead" || (health.status === 503 && !reason.reason)) return result("engine_dead", 2, "The API server answers, but it reports that its engine has died.", ["Read the server log above the first EngineDeadError. The cause is usually there.", "Restart the server."]);
   if (reason.reason === "sleeping") return result("sleeping", 2, "The engine is asleep or paused, so it serves nothing. That is normal if somebody did it on purpose, for example for a weight update.", ["If nobody did, wake it up or restart it."]);
   if (reason.reason === "probe_failed") return result("engine_failing", 2, `The engine answers, but its test run on the GPU failed${reason.message ? `: ${reason.message}` : "."}`, ["Read the server log and `dmesg` for GPU errors.", "Stop sending it requests until the test passes."]);
@@ -144,12 +148,12 @@ export function judge({ health, generate, oneToken, before, after, waits = [befo
     const cacheFull = (after.kv_cache ?? 0) >= 0.9 || (change("preemptions") ?? 0) > 0;
     return result("overload", 2, `The engine works, but ${after.waiting} requests wait for a place.${cacheFull ? " Its KV cache is nearly full, so the length of the requests is part of the problem." : ""}`, [cacheFull ? "Send it fewer or shorter requests, add a replica, or give the KV cache more memory." : "Send it fewer requests or add a replica. If the KV cache has room and as many requests run as --max-num-seqs allows, a higher value lets more run at once.", "A short queue that goes away by itself is normal. Run this again to see if it grows."]);
   }
-  const queue = after?.waiting > 0 ? `${after.waiting} requests wait now, but not at every read of this check. Run it again to see if they stay.` : "No requests are waiting.";
+  const queue = after?.waiting > 0 ? `${after.waiting} requests wait now, but not at every read of this check. Run it again to see if they stay.` : after?.waiting === 0 ? "No requests are waiting." : "It shows no number of waiting requests, so this check cannot see a queue.";
   if (oneToken?.status === NONE) return result("engine_slow", 2, `The engine ${generate.status === 200 ? "passes its health check" : "makes tokens"}, but a request for one token got no answer within ${timeout} seconds.`, ["Run this again, with a longer --timeout. The first request after a start can be slow. If it never gets a token, the engine is not serving."]);
   if (engineAnswered) return result("no_problem_found", 0, `The engine answers. ${queue}`, ["If users still wait, look in front of this server: the gateway, the network, or another replica.", "This check does not judge the speed or the quality of answers."]);
   if (oneToken && oneToken.status !== NONE) return result("unknown", 4, `The request for one token was refused with status ${oneToken.status}, so this does not show whether the engine works.`, [oneToken.status === 401 ? "Set VLLM_API_KEY to the key of this server." : `The server said: ${oneToken.body.slice(0, 200)}`]);
   if (made > 0) return result("no_problem_found", 0, `The engine made tokens during this check. ${queue}`, ["If users still wait, look in front of this server: the gateway, the network, or another replica."]);
-  return result("unknown", 4, `This server has no usable /health_generate (status ${generate.status}), which vLLM has from 0.35.0 on. No request is running, and then an idle engine and a stuck one look the same from outside.`, ["Run this again with --one-token. It asks the engine for one real token."]);
+  return result("unknown", 4, `This server has no usable /health_generate (status ${generate.status}), which vLLM has from 0.35.0 on. ${after ? "No request is running, and then" : "It shows no vLLM metrics either, so"} an idle engine and a stuck one look the same from outside.`, ["Run this again with --one-token. It asks the engine for one real token."]);
 }
 
 function parseReason(body) {
