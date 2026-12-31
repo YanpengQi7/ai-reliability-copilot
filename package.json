@@ -32,7 +32,7 @@
     "@ai-sdk/anthropic": "^3.0.89",
     "@ai-sdk/deepseek": "^2.0.42",
     "@ai-sdk/openai": "^3.0.77",
-    "@ai-sdk/react": "^3.0.216",
+    "@ai-sdk/react": "^4.0.216",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@supabase/supabase-js": "^2.120.1",
     "ai": "^6.0.214",
