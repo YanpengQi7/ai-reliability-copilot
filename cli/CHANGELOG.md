@@ -6,6 +6,8 @@
 - Fixed: our own limits were not always visible. The output now says how many log patterns are left out, and how many series of a metric are left out when it is only summarized.
 - Fixed: on a busy service, a failed search for older errors in Loki was hidden. It is now shown, and `sre check` ends with exit code 2 as for any failed query.
 - Fixed: a very long error text from Prometheus or Loki could keep the command busy for more than a minute, far past its time limit. Only the start of the text is read now.
+- Fixed: a very long log line of dotted or dashed text, such as a stack trace on one line, slowed `sre check`, `sre investigate` and the MCP tools down for seconds. What is redacted has not changed.
+- `sre --help` and the README start from the problem that you have, and `sre vllm` comes first. `sre analyze --help` now shows only the options of `analyze`, and its exit codes.
 
 ## 0.4.0
 
