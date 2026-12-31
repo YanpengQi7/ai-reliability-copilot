@@ -4,6 +4,8 @@ import { redactTelemetry } from "./redact";
 const TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 4_000_000;
 const MAX_DETAIL_CHARS = 300;
+// The time that redaction needs can grow with the square of the length: 4 MB kept a process busy for more than a minute.
+const MAX_REDACTED_CHARS = 5_000;
 
 /** GET-only client. Error messages name the backend, never its URL, credentials or response body. */
 export async function getTelemetry(name: string, source: TelemetrySource, path: string, params: Record<string, string>, signal?: AbortSignal): Promise<unknown> {
@@ -66,7 +68,7 @@ function backendReason(body: string, source: TelemetrySource): string | undefine
 function operatorText(text: string, source: TelemetrySource): string {
   let reason = text;
   if (source.authorization) reason = reason.replaceAll(source.authorization.split(/\s+/).at(-1)!, "[REDACTED]");
-  reason = redactTelemetry(reason).replace(/\s+/g, " ");
+  reason = redactTelemetry(reason.slice(0, MAX_REDACTED_CHARS)).replace(/\s+/g, " ");
   return reason.length > MAX_DETAIL_CHARS ? `${reason.slice(0, MAX_DETAIL_CHARS)}…` : reason;
 }
 
