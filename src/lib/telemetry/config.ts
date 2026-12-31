@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 
-/** Service names are interpolated into queries, so only inert characters are allowed. */
-const SERVICE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/**
+ * Service names are interpolated into queries, so only characters that mean nothing inside a quoted string are allowed.
+ * "/" is needed: OpenTelemetry sets job="namespace/service", and vLLM model names look like "Qwen/Qwen3-8B".
+ */
+const SERVICE_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 const PLACEHOLDER = "$service";
 
 /**
@@ -34,7 +37,7 @@ export const TelemetryFileSchema = z.object({
 }).strict();
 export type TelemetryFile = z.infer<typeof TelemetryFileSchema>;
 
-export type TelemetrySource = { url: string; authorization?: string };
+export type TelemetrySource = { url: string; authorization?: string; orgId?: string };
 export type TelemetryConfig = TelemetryFile & { prometheus?: TelemetrySource; loki?: TelemetrySource };
 
 /** Messages are safe to show: they never include URLs, credentials or file contents. */
@@ -49,7 +52,7 @@ function source(env: Record<string, string | undefined>, name: "PROMETHEUS" | "L
   try { url = new URL(raw); } catch { throw new TelemetryConfigError(`${name}_URL is not a valid URL.`); }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new TelemetryConfigError(`${name}_URL must use http or https.`);
   if (url.username || url.password) throw new TelemetryConfigError(`Put ${name} credentials in ${name}_AUTHORIZATION, not in the URL.`);
-  return { url: `${url.origin}${url.pathname.replace(/\/+$/, "")}`, authorization: env[`${name}_AUTHORIZATION`]?.trim() || undefined };
+  return { url: `${url.origin}${url.pathname.replace(/\/+$/, "")}`, authorization: env[`${name}_AUTHORIZATION`]?.trim() || undefined, orgId: env[`${name}_ORG_ID`]?.trim() || undefined };
 }
 
 /** Whether a live source is set. Reads no file and cannot throw, so it is safe for callers without access. */

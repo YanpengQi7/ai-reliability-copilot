@@ -46,6 +46,19 @@ describe("live Prometheus reads", () => {
     expect(params(0).get("query")).toBe('errors{service="checkout"}');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "GET", redirect: "error", headers: { authorization: "Bearer secret-token" } });
   });
+  it("reads a service whose name contains a slash", async () => {
+    fetchMock.mockImplementation(async () => vector([{ service: "shop/checkout" }, "3"]));
+    expect((await run("get_metrics", { service: "shop/checkout", filter: "error" })).evidence![0]).toMatchObject({ service: "shop/checkout", measurement: { metric: "error_ratio", value: 3 } });
+    expect(params(0).get("query")).toBe('errors{service="shop/checkout"}');
+  });
+  it("names the tenant only to a backend that has one", async () => {
+    fetchMock.mockImplementation(async url => url.includes("prom") ? vector([{}, "3"]) : streams());
+    const cfg = { ...config, loki: { url: "http://loki.internal", orgId: "team-a" } };
+    await run("get_logs", { service: "checkout" }, cfg);
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "x-scope-orgid": "team-a" });
+    await run("get_metrics", { service: "checkout" }, cfg);
+    expect(fetchMock.mock.calls[1][1].headers).not.toHaveProperty("x-scope-orgid");
+  });
   it("keeps a failed query and a missing metric visible next to successful ones", async () => {
     fetchMock.mockImplementation(async url => url.includes("errors") ? new Response("private backend detail", { status: 422 }) : vector([{}, "2"]));
     const failed = await run("get_metrics", { service: "checkout" });
@@ -225,6 +238,10 @@ describe("telemetry configuration", () => {
   });
   it("accepts the published example", () => {
     expect(loadTelemetryConfig({ PROMETHEUS_URL: "http://localhost:9090/", LOKI_URL: "http://localhost:3100", TELEMETRY_CONFIG: "telemetry.config.example.json" })?.prometheus?.url).toBe("http://localhost:9090");
+  });
+  it("reads one tenant for each source", () => {
+    const loaded = loadTelemetryConfig({ PROMETHEUS_URL: "http://localhost:9090", PROMETHEUS_ORG_ID: "a", LOKI_URL: "http://localhost:3100", LOKI_ORG_ID: " b|c ", TELEMETRY_CONFIG: "telemetry.config.example.json" });
+    expect([loaded?.prometheus?.orgId, loaded?.loki?.orgId]).toEqual(["a", "b|c"]);
   });
   it.each(["up", 'up{job=~"$service"}', 'up{job="$service"} or up{job=~"$service.*"}'])("rejects query that is not scoped to one service: %s", query => {
     const path = file({ metrics: [{ name: "up", unit: "bool", window: "instant", query }] });

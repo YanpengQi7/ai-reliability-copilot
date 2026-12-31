@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New: `LOKI_ORG_ID` and `PROMETHEUS_ORG_ID` name the tenant, for Loki and Mimir servers that need one. Before, such a server only answered `no org id`.
+- Service names may contain `/`, as in the `job` label `namespace/service` that OpenTelemetry sets.
 - Fixed: `sre check` ended with exit code 0 although a query in the telemetry config was wrong. Exit code 2 now covers every failed query, not only a source that cannot be read at all.
 - `sre check` and `sre investigate` say why a read failed, for example the parse error that Prometheus returns, `no org id` from Loki, `ENOTFOUND`, or a refused redirect. This goes to standard error, not to the model.
 - Fixed: `--at 5` read the year 2001. Only ISO 8601 times are accepted now, also by the MCP tools.
