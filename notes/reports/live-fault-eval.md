@@ -23,19 +23,19 @@ No run marked a wrong cause as `supported`. That says little about calibration: 
 
 ## Still failing
 
-- `invoices` (cache failure): all versions ranked connection-pool exhaustion first in every repeat. The cache hit ratio fell from 94% to 35%, but the logs mention only the pool. A change for this was made on 2026-12-31 and is **not measured yet**, see below.
+- `invoices` (cache failure): all versions ranked connection-pool exhaustion first in every repeat. The cache hit ratio fell from 94% to 35%, but the logs mention only the pool. A change for this was made on 2026-12-31 and measured on other cases, with a mixed result, see below. `invoices` itself was not run again.
 - Healthy controls: 3 of 5 agent runs after the fixes were withheld for missing citations. The single call answered all 4 of its control runs with insufficient evidence.
 - The agent spends a step on deploy history, which has no live source, and then often lists a bad deploy as a secondary hypothesis. Since then, a [deploy history](../../docs/self-hosting.md#deploy-history) can be connected. Its effect on the diagnoses has not been measured.
 
 ## Follow-up, 2026-12-31: causes hidden behind a full pool
 
-**No model has run with this change. Whether it helps is unknown.** The results above are from before it.
+**Measured on 2026-12-31: the change is a trade, not a clear gain.** It helps the weaker model find an origin hidden behind a full pool. It also makes that model blame small, unrelated changes when the full pool is the real origin. The stronger model did not need the change. The results are [below](#measured-before-and-after). The results above are from before the change and from another model, so do not compare them with these.
 
 What the reads show, printed with `--evidence` from real Prometheus and Loki servers, without a model:
 
 - **The cache value was not missing.** The general read held it, with a value that a claim can cite. The evidence was the same on 2026-12-19 and in the code just before this change, so nothing in between affects this case.
 - **The logs alone do not explain it.** `wallet` has the same pool error, and there the single call also blamed the pool in all three repeats, although query latency had risen from 0.02 s to 2.2 s. The agent got `wallet` right.
-- **Nothing told the model how to rank.** The instructions never said that the order of causes matters, or that a full pool can be the effect of an earlier change. This is the likely main reason. It is an inference: only a run with a model can confirm it.
+- **Nothing told the model how to rank.** The instructions never said that the order of causes matters, or that a full pool can be the effect of an earlier change. This is the likely main reason. The measurement supports it: in `delivery` and `coupons` both versions read the same evidence, and only the instructions differ.
 - **The cache change was understated.** Changed metrics are sorted by relative change. The hit ratio fell by 63%, the smallest of the five changes, so it came last. But misses rose from 6% to 65%, about ten times. When details do not fit the size limit, the last metric loses the value that a claim can cite. `invoices` was 14 characters below that limit, so a longer service name was enough. A fall from 94% to 80% was even listed as steady.
 
 What changed:
@@ -45,19 +45,54 @@ What changed:
 
 `holdout2` has ten new faults and two healthy controls, written before any model saw them. In six faults the logs name only a symptom. In four the full resource is the real origin, to show if the new instructions make the model blame other signals too often. The author knew the change when writing them, so they are unseen by the model, not independent.
 
-To measure it, run the same cases on the code before and after. By the earlier means each run should cost about $0.40. Each stops at an estimated $0.60, so both together cost at most about $1.20:
+### Measured before and after
+
+Before is `e9161b1`, after is `2defb89`. Both ran at the same time with the same script, cases and settings, three repeats each, through isolated `claude -p` calls. The number is how often the injected fault was ranked first. Withheld answers count as misses.
+
+| Model | Version | All faults, before | All faults, after | Origin hidden, before | Origin hidden, after | Full resource is the origin, before | Full resource is the origin, after |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Opus 5.6 | Agent | 30/30 | 29/30 | 18/18 | 18/18 | 12/12 | 11/12 |
+| Opus 5.6 | Single call | 29/30 | 28/30 | 17/18 | 16/18 | 12/12 | 12/12 |
+| Haiku 5.5 | Agent | 23/30 | 26/30 | 14/18 | **18/18** | 9/12 | 8/12 |
+| Haiku 5.5 | Single call | 20/30 | 22/30 | 10/18 | **17/18** | 10/12 | **5/12** |
+
+The four cases where the full resource is the real origin, right answers of three:
+
+| Model | Version | `loyalty` | `returns` | `stock` | `geocode` |
+|---|---|---:|---:|---:|---:|
+| Opus 5.6 | Agent | 3 → 3 | 3 → 3 | 3 → 2 | 3 → 3 |
+| Opus 5.6 | Single call | 3 → 3 | 3 → 3 | 3 → 3 | 3 → 3 |
+| Haiku 5.5 | Agent | 3 → 3 | 3 → 1 | 3 → 2 | 0 → 2 |
+| Haiku 5.5 | Single call | 2 → 1 | 3 → 2 | 3 → 0 | 2 → 2 |
+
+- **Opus 5.6 had no room to improve.** It ranked every hidden origin first without the change. Its three misses in the single call are withheld answers with a wrong citation, not wrong rankings. Its one wrong ranking came after the change: in `stock` it blamed a hit ratio that fell from 94% to 90%.
+- **Haiku 5.5 now finds the hidden origins.** `billing`, `delivery` and `coupons` went from 6 of 18 to 18 of 18 over both versions.
+- **Haiku 5.5 now overcorrects.** On the three cases with a full pool as the origin it fell from 17 of 18 to 9 of 18. Two of these nine misses are withheld answers. The other seven rank a small change first: the cache in `stock`, slower queries in `returns`, more traffic in `loyalty`. Several of these answers say themselves that the change looks too small to fill the pool, and still rank it first.
+- The instructions ask whether another signal explains more demand. They do not say that the size of the change must fit. This is the likely reason, and it is not tested. The prompt was not changed after these results.
+- No run marked a wrong cause as `supported`, and no healthy control got a supported cause. No trial failed or was cut off: all 288 finished. Eight fault trials were withheld, three before and five after.
+- Not planned, seen afterwards: Opus 5.6 called its fault diagnoses `insufficient_evidence` in 30 of 60 runs before the change and in none after. The healthy controls stayed at `insufficient_evidence`.
+
+The plan was fixed before the first run: Opus 5.6 first, and Haiku 5.5 only if Opus was already near the maximum.
+
+Limits of this measurement:
+
+- There are ten fault cases. Repeats are not independent, so a difference of two or three runs in a total means little. The split shows more than the totals.
+- The Claude command sets no temperature and adds a short note with the date and system to each call. This was the same for both versions.
+- Opus 5.6 also assigned the labels, without seeing the case, model or version. Claude also read the first hypotheses of the Haiku runs for the cases that moved, and found no wrong label. No human has reviewed them.
+- One author wrote the change and the cases.
+- These cases are now seen. Write new ones before you test another change to the prompt.
+
+All trials, with hypotheses and labels: [`evals/public/live-faults-ranking.json`](../../evals/public/live-faults-ranking.json). To repeat it:
 
 ```bash
 BACKENDS="--prometheus=$PWD/prometheus --promtool=$PWD/promtool --loki=$PWD/loki"
-npm run evals:live -- --id=ranking-after --set=holdout2 --arms=agentic,full --repeats=3 --max-usd=0.60 $BACKENDS
+npm run evals:live -- --id=ranking-after --set=holdout2 --arms=agentic,full --repeats=3 --model=claude-haiku-5-5 $BACKENDS
 
 git worktree add --detach ../ranking-before e9161b1
-cp scripts/run-evals-live.ts ../ranking-before/scripts/ && cp .env.local ../ranking-before/
+cp scripts/run-evals-live.ts scripts/claude-cli.ts ../ranking-before/scripts/
 cd ../ranking-before && npm ci
-npm run evals:live -- --id=ranking-before --set=holdout2 --arms=agentic,full --repeats=3 --max-usd=0.60 $BACKENDS
+npm run evals:live -- --id=ranking-before --set=holdout2 --arms=agentic,full --repeats=3 --model=claude-haiku-5-5 $BACKENDS
 ```
-
-Compare `top1` for both, and look at `loyalty`, `returns`, `stock` and `geocode` separately: a loss there means that the change only moved the error.
 
 ## Method
 
@@ -79,9 +114,11 @@ Per-case labels: [`evals/public/live-faults.json`](../../evals/public/live-fault
 
 ## Reproduce
 
-Download the Prometheus and Loki release binaries, set `DEEPSEEK_API_KEY` in `.env.local`, then run:
+Download the Prometheus and Loki release binaries, then run:
 
 ```bash
-npm run evals:live -- --id=my-run --set=holdout --max-usd=0.30 \
+npm run evals:live -- --id=my-run --set=holdout \
   --prometheus=./prometheus --promtool=./promtool --loki=./loki
 ```
+
+It needs a signed-in `claude` command and uses that account's limits. The 2026-12-19 results used `--model=deepseek-flash --max-usd=0.30`, which needs `DEEPSEEK_API_KEY` in `.env.local`.

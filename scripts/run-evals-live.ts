@@ -1,8 +1,11 @@
 // Diagnose simulated faults through real Prometheus and Loki servers.
 //
 //   npm run evals:live -- --prometheus=<bin> --promtool=<bin> --loki=<bin> \
-//     --id=<run> [--set=dev|holdout|holdout2] [--repeats=1] [--max-usd=0.30] [--arms=agentic,full,alert]
+//     --id=<run> [--set=dev|holdout|holdout2] [--repeats=1] [--arms=agentic,full,alert]
+//     [--parallel=4] [--model=claude-opus-5-6]
 //
+// Every Claude call is an isolated `claude -p` of the signed-in account, see claude-cli.ts.
+// --model=deepseek-flash calls that API instead, with the key in .env.local and a cap of --max-usd=0.30.
 // Add --evidence to print what the investigator reads, without a key or any model call.
 //
 // Telemetry is generated, but it is stored in and queried from real backends
@@ -25,9 +28,13 @@ import { dispatchTool } from "../src/lib/agent/tools";
 import { runInvestigation, type InvestigationModel, type InvestigationState } from "../src/lib/agent/runtime";
 import { loadTelemetryConfig } from "../src/lib/telemetry/config";
 import { LiveTelemetryAdapter } from "../src/lib/telemetry/liveAdapter";
+import { claude, UsageLimitError } from "./claude-cli";
 
 const arg = (name: string, fallback?: string) => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const PORT = Number(arg("port", "49090")), PROM_PORT = PORT, LOKI_PORT = PORT + 1;
+const MODEL = arg("model", "claude-opus-5-6")!, USE_CLAUDE = MODEL.startsWith("claude-");
+// Labels always come from one Claude model, so that runs with different Claude models compare.
+const LABEL_MODEL = USE_CLAUDE ? "claude-opus-5-6" : ANALYSIS_MODEL;
 (globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
 
 // ── Faults ───────────────────────────────────────────────────────────
@@ -156,11 +163,17 @@ analytics: {reporting_enabled: false}
   } catch (error) { stop(); throw error; }
 }
 
-// ── Model calls under one spending cap ───────────────────────────────
+// ── Model calls. The spending cap is for the paid API only ──────────
 const maxUsd = Number(arg("max-usd", "0.30")), RESERVE_USD = 0.01;
 let spent = 0, pending = 0;
 class BudgetError extends Error {}
-async function call<T>(schema: z.ZodType<T>, system: string, prompt: string, meter: { usd: number; calls: number }): Promise<T> {
+async function call<T>(schema: z.ZodType<T>, system: string, prompt: string, meter: { usd: number; calls: number }, modelId = MODEL): Promise<T> {
+  if (USE_CLAUDE) {
+    const before = meter.usd;
+    meter.calls++;
+    try { return await claude(schema, system, prompt, modelId, meter); }
+    finally { spent += meter.usd - before; }
+  }
   if (spent + (pending + 1) * RESERVE_USD > maxUsd) throw new BudgetError("Spending cap reached");
   pending++;
   try {
@@ -194,7 +207,8 @@ async function runOne(arm: string, fault: Fault, repeat: number, at: string): Pr
     const result = await runInvestigation({ input: { service: fault.service, raw_context: "" }, alert, model, mode: arm as "agentic" | "full" | "alert", initialEvidence: [alertEvidence(alert)], fullEvidence, adapter, onCheckpoint: s => { state = s; } });
     diagnosis = result.diagnosis; state = result; row.outcome = "diagnosed";
   } catch (error) {
-    if (error instanceof BudgetError) throw error;
+    // Trials cut off by a limit are not wrong answers, so they must not be scored.
+    if (error instanceof BudgetError || error instanceof UsageLimitError) throw error;
     row.outcome = error instanceof DiagnosisValidationError ? "withheld" : "error";
     if (error instanceof DiagnosisValidationError) row.rejected = { claims: error.diagnosis?.claims ?? [], evidence: (state?.evidence ?? []).map(e => ({ id: e.id, measurement: e.measurement })) };
     row.error = error instanceof DiagnosisValidationError ? error.issues.map(i => `${i.path}: ${i.reason}`).join("; ") : String(error).slice(0, 200);
@@ -205,7 +219,14 @@ async function runOne(arm: string, fault: Fault, repeat: number, at: string): Pr
     row.status = diagnosis.conclusion_status;
     row.hypotheses = diagnosis.root_causes.map(c => c.hypothesis);
     // The classifier never sees the injected fault, the service or the arm.
-    if (row.hypotheses.length) row.labels = (await call(ClassSchema, CLASSIFIER, JSON.stringify(row.hypotheses), { usd: 0, calls: 0 })).labels;
+    if (row.hypotheses.length) {
+      try { row.labels = (await call(ClassSchema, CLASSIFIER, JSON.stringify(row.hypotheses), { usd: 0, calls: 0 }, LABEL_MODEL)).labels; }
+      catch (error) {
+        if (error instanceof BudgetError || error instanceof UsageLimitError) throw error;
+        // One failed label call must not discard every other trial.
+        row.outcome = "error"; row.error = `label: ${String(error).slice(0, 200)}`;
+      }
+    }
   }
   return row;
 }
@@ -242,12 +263,14 @@ async function showEvidence(at: string) {
 
 async function main() {
   const evidenceOnly = process.argv.includes("--evidence");
-  const id = arg("id"), repeats = Number(arg("repeats", "1")), arms = arg("arms", "agentic,full,alert")!.split(",");
+  const id = arg("id"), repeats = Number(arg("repeats", "1")), parallel = Number(arg("parallel", USE_CLAUDE ? "4" : "8")), arms = arg("arms", "agentic,full,alert")!.split(",");
   if (!evidenceOnly && (!id || !/^[a-z0-9-]+$/.test(id))) throw new Error("Pass --id=<lowercase-run-name>");
   if (!(maxUsd > 0) || !Number.isInteger(repeats) || repeats < 1) throw new Error("Invalid --max-usd or --repeats");
+  if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) throw new Error("--parallel must be 1 to 8");
+  if (!USE_CLAUDE && MODEL !== ANALYSIS_MODEL) throw new Error(`--model must be a claude- model or ${ANALYSIS_MODEL}`);
   if (arms.some(a => !["agentic", "full", "alert"].includes(a))) throw new Error("Unknown arm");
   if (!Object.hasOwn(SETS, SET)) throw new Error("--set must be dev, holdout or holdout2");
-  if (!evidenceOnly && !process.env.DEEPSEEK_API_KEY) throw new Error("DEEPSEEK_API_KEY is not set in .env.local");
+  if (!evidenceOnly && !USE_CLAUDE && !process.env.DEEPSEEK_API_KEY) throw new Error("DEEPSEEK_API_KEY is not set in .env.local");
   const output = `evals/runs/${id}`;
   if (!evidenceOnly && existsSync(output)) throw new Error(`${output} already exists; choose a new --id`);
   const dir = mkdtempSync(join(tmpdir(), "live-faults-")), atSeconds = Math.floor(Date.now() / 1000), at = new Date(atSeconds * 1000).toISOString();
@@ -258,14 +281,14 @@ async function main() {
     const jobs = Array.from({ length: repeats }, (_, repeat) => FAULTS.flatMap(f => arms.map(arm => ({ arm, f, repeat })))).flat();
     const planned = jobs.length, rows: Row[] = [];
     let capped = false;
-    await Promise.all(Array.from({ length: 8 }, async () => {
+    await Promise.all(Array.from({ length: parallel }, async () => {
       for (let job = jobs.shift(); job && !capped; job = jobs.shift()) {
         try { rows.push(await runOne(job.arm, job.f, job.repeat, at)); }
-        catch (error) { if (error instanceof BudgetError) capped = true; else throw error; }
+        catch (error) { if (error instanceof BudgetError || error instanceof UsageLimitError) capped = true; else throw error; }
       }
     }));
     rows.sort((a, b) => a.arm.localeCompare(b.arm) || a.service.localeCompare(b.service) || a.repeat - b.repeat);
-    const report = { id, set: SET, at, model: ANALYSIS_MODEL, telemetry: "simulated faults stored in real Prometheus and Loki", planned, completed: rows.length, capped, estimated_usd: spent, summary: summarize(rows), rows };
+    const report = { id, set: SET, at, model: MODEL, label_model: LABEL_MODEL, telemetry: "simulated faults stored in real Prometheus and Loki", planned, completed: rows.length, capped, estimated_usd: spent, summary: summarize(rows), rows };
     mkdirSync(output, { recursive: true });
     writeFileSync(join(output, "live.json"), `${JSON.stringify(report, null, 2)}\n`);
     console.log(JSON.stringify({ ...report, rows: undefined }, null, 2));

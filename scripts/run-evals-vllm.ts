@@ -18,6 +18,7 @@ import { alertEvidence } from "../src/lib/agent/evidence";
 import { runInvestigation, type InvestigationModel, type InvestigationState } from "../src/lib/agent/runtime";
 import { loadTelemetryConfig } from "../src/lib/telemetry/config";
 import { LiveTelemetryAdapter } from "../src/lib/telemetry/liveAdapter";
+import { claude, UsageLimitError } from "./claude-cli";
 
 const arg = (name: string, fallback?: string) => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const need = (name: string) => { const v = arg(name); if (!v) throw new Error(`Pass --${name}=<value>`); return v; };
@@ -92,30 +93,6 @@ async function startPrometheus(dir: string, at: number): Promise<() => void> {
   throw new Error("Prometheus did not become ready");
 }
 
-// ── Claude Code as the model ─────────────────────────────────────────
-let emptyDir = "";
-class UsageLimitError extends Error {}
-async function claude<T>(schema: z.ZodType<T>, system: string, prompt: string, modelId = MODEL): Promise<T> {
-  const { $schema: _dialect, ...json } = z.toJSONSchema(schema) as Record<string, unknown>;
-  void _dialect;
-  const env = { ...process.env };
-  // Use the signed-in Claude Code account, never a provider key from the shell.
-  for (const key of ["ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY"]) delete env[key];
-  const child = spawn("claude", ["-p", "--model", modelId, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
-    "--no-session-persistence", "--output-format", "json", "--system-prompt", system, "--json-schema", JSON.stringify(json)],
-  { cwd: emptyDir, env, stdio: ["pipe", "pipe", "pipe"], timeout: 240_000 });
-  let out = "", err = "";
-  child.stdout.on("data", d => { out += d; });
-  child.stderr.on("data", d => { err += d; });
-  child.stdin.end(prompt);
-  const code = await new Promise<number | null>((done, fail) => { child.on("close", done); child.on("error", fail); });
-  if (/"api_error_status":429/.test(out)) throw new UsageLimitError("Claude usage limit reached; no report was written");
-  if (code !== 0) throw new Error(`claude exited with ${code}: ${(err || out).slice(0, 300)}`);
-  const reply = JSON.parse(out) as { is_error?: boolean; structured_output?: unknown };
-  if (reply.is_error || reply.structured_output === undefined) throw new Error("claude returned no structured answer");
-  return schema.parse(reply.structured_output);
-}
-
 const ClassSchema = z.object({ labels: z.array(z.enum(LABELS)).max(5) });
 const CLASSIFIER = `Map each root-cause hypothesis about a model server, in order, to one label.
 engine_stuck: the API process still answers but the engine behind it hangs, is frozen, deadlocked, or produces no tokens.
@@ -132,7 +109,7 @@ async function runOne(arm: string, c: Case, repeat: number, at: string): Promise
   const telemetry = loadTelemetryConfig({ PROMETHEUS_URL: `http://127.0.0.1:${PORT}`, TELEMETRY_CONFIG: `evals/vllm-${arm}.config.json` })!;
   const alert = { service: c.service, symptoms: "Users report that chat replies are slow or never arrive. The service is one vLLM server. Reported within the last 2 minutes.", at };
   let calls = 0;
-  const model: InvestigationModel = { call: (schema, system, prompt) => { calls++; return claude(schema, system, prompt); } };
+  const model: InvestigationModel = { call: (schema, system, prompt) => { calls++; return claude(schema, system, prompt, MODEL); } };
   const adapter = new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false });
   const row: Row = { arm, service: c.service, recording: c.recording, truth: c.truth, repeat, outcome: "error", labels: [], hypotheses: [], steps: 0, ms: 0, reads: [], evidence: [] };
   let state: InvestigationState | undefined;
@@ -183,8 +160,6 @@ async function main() {
   const output = `evals/runs/${id}`;
   if (existsSync(output)) throw new Error(`${output} already exists; choose a new --id`);
   const dir = mkdtempSync(join(tmpdir(), "vllm-eval-")), atSeconds = Math.floor(Date.now() / 1000), at = new Date(atSeconds * 1000).toISOString();
-  emptyDir = join(dir, "empty");
-  mkdirSync(emptyDir);
   let stop = () => {};
   try {
     stop = await startPrometheus(dir, atSeconds);
