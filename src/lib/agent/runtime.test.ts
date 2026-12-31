@@ -117,6 +117,17 @@ describe("sources that are not connected", () => {
     expect(await kinds(async () => [metric])).toEqual(["diagnosis"]);
     expect(await kinds(async () => { throw new Error("timeout"); })).toEqual(["plan", "diagnosis"]);
   });
+  it("does not plan for a deploy history that was already read, but does when reading it failed", async () => {
+    const deploy = evidenceItem({ ...metric, id: "deploy-1", kind: "deploy", text: "No new version was seen" });
+    const kinds = async (readDeploys: () => typeof metric) => {
+      const { calls, model } = recorder();
+      await runInvestigation({ input: { raw_context: "", service: alert.service }, alert, initialEvidence: [alertEvidence(alert)], model, adapter: {
+        read: async tool => [tool === "get_metrics" ? metric : readDeploys()], sources: () => ({ overview: ["get_metrics", "get_deploy_history"], unavailable: { get_logs: "none", search_runbooks: "none" } }) } });
+      return calls.map(c => c.kind);
+    };
+    expect(await kinds(() => deploy)).toEqual(["diagnosis"]);
+    expect(await kinds(() => { throw new Error("timeout"); })).toEqual(["plan", "diagnosis"]);
+  });
   it("goes straight to one diagnosis for a pasted incident with nothing connected", async () => {
     const { calls, model } = recorder();
     const result = await runInvestigation({ input: { raw_context: "Timeouts since 10:00", service: alert.service }, alert, initialEvidence: [alertEvidence(alert)], model, allowInternalKb: false });

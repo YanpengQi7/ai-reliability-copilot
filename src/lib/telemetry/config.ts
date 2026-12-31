@@ -18,6 +18,10 @@ function scopedToService(query: string): boolean {
   const exact = query.match(/[A-Za-z_][A-Za-z0-9_]*\s*=\s*"\$service"/g)?.length ?? 0;
   return total > 0 && total === exact;
 }
+/** The labels that select the service. Evidence already names its service, so they are left out of names. */
+export function scopeLabels(query: string): Set<string> {
+  return new Set([...query.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"\$service"/g)].map(m => m[1]));
+}
 const ScopedQuery = z.string().min(1).max(2_000)
   .refine(scopedToService, 'must use $service, and only as an exact label match such as service="$service"');
 
@@ -33,6 +37,11 @@ export const TelemetryFileSchema = z.object({
   logs: z.object({
     selector: ScopedQuery,
     lookback_minutes: z.number().int().min(1).max(1_440).default(30),
+  }).strict().optional(),
+  // One series for each version of the service, for example `count by (version) (...)`. Read from Prometheus.
+  deploys: z.object({
+    query: ScopedQuery,
+    lookback_minutes: z.number().int().min(10).max(10_080).default(1_440),
   }).strict().optional(),
 }).strict();
 export type TelemetryFile = z.infer<typeof TelemetryFileSchema>;

@@ -32,6 +32,7 @@ async function main() {
   const reads: [string, Record<string, unknown>][] = [];
   if (telemetry.prometheus) reads.push(["get_metrics", { service, filter: query }]);
   if (telemetry.loki) reads.push(["get_logs", { service, query }]);
+  if (telemetry.prometheus && telemetry.deploys) reads.push(["get_deploy_history", { service }]);
   for (const [index, [tool, input]] of reads.entries()) {
     const step = await dispatchTool(index + 1, tool, input, context);
     console.log(`\n${tool}: ${step.status} (${step.latency_ms}ms)\n${step.evidence?.length ? step.evidence.map(e => `- ${e.text}`).join("\n") : step.observation}`);

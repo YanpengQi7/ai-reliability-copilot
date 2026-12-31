@@ -9,7 +9,7 @@ import { safeErrorDetail } from "@/lib/observability";
 import { foundData } from "@/lib/telemetry/partial";
 import { buildTelemetryMcpServer } from "./mcp";
 import { describeRead, formatReport, printable, readNotes } from "./report";
-import { checkService, evidenceTime, investigateService, loadTelemetry, modelProblem, readTelemetry, RunError, UsageError } from "./telemetry";
+import { checkService, evidenceTime, investigateService, loadTelemetry, modelProblem, readTelemetry, RunError, UsageError, type LiveTool } from "./telemetry";
 
 const EXIT = { ok: 0, usage: 1, failed: 2, timeout: 3, noDiagnosis: 4 };
 
@@ -54,7 +54,7 @@ Usage:
   sre check --service checkout
 
 It makes the same first reads as sre investigate and prints what the model
-would see. Use it to test a telemetry config. No model key is needed.
+would see, including the deploy history if the config has a deploys query. Use it to test a telemetry config. No model key is needed.
 
 Options:
   --service <name>    service to look at (required)
@@ -154,7 +154,7 @@ async function check(args: string[]): Promise<number> {
   const service = checkService(options.service), at = evidenceTime(options.at);
   readEnvFile(options["env-file"]);
   const telemetry = loadTelemetry(options.config), statuses: string[] = [], notes = readNotes();
-  const read = async (tool: "get_metrics" | "get_logs", input: Record<string, unknown>) => {
+  const read = async (tool: LiveTool, input: Record<string, unknown>) => {
     const step = await readTelemetry(telemetry, tool, { ...input, service }, at, undefined, notes.listeners);
     statuses.push(step.status === "ok" && !foundData(step.evidence) ? "empty" : step.status);
     process.stdout.write(printable([describeRead(step), ...(step.evidence ?? []).map(item => `  - ${item.text}`), ""].join("\n")));
@@ -162,6 +162,7 @@ async function check(args: string[]): Promise<number> {
   };
   if (telemetry.prometheus) await read("get_metrics", { filter: options.query });
   if (telemetry.loki) await read("get_logs", { query: options.query });
+  if (telemetry.prometheus && telemetry.deploys) await read("get_deploy_history", {});
   const { failures, warnings } = notes.take();
   for (const line of failures) console.error(`error: ${line}`);
   for (const line of warnings) console.error(`warning: ${line}`);

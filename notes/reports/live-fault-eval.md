@@ -25,7 +25,7 @@ No run marked a wrong cause as `supported`. That says little about calibration: 
 
 - `invoices` (cache failure): all versions ranked connection-pool exhaustion first in every repeat. The cache hit ratio fell from 94% to 35%, but the logs mention only the pool. A change for this was made on 2026-12-31 and is **not measured yet**, see below.
 - Healthy controls: 3 of 5 agent runs after the fixes were withheld for missing citations. The single call answered all 4 of its control runs with insufficient evidence.
-- The agent spends a step on deploy history, which has no live source, and then often lists a bad deploy as a secondary hypothesis.
+- The agent spends a step on deploy history, which has no live source, and then often lists a bad deploy as a secondary hypothesis. Since then, a [deploy history](../../docs/self-hosting.md#deploy-history) can be connected. Its effect on the diagnoses has not been measured.
 
 ## Follow-up, 2026-12-31: causes hidden behind a full pool
 
@@ -51,7 +51,7 @@ To measure it, run the same cases on the code before and after. By the earlier m
 BACKENDS="--prometheus=$PWD/prometheus --promtool=$PWD/promtool --loki=$PWD/loki"
 npm run evals:live -- --id=ranking-after --set=holdout2 --arms=agentic,full --repeats=3 --max-usd=0.60 $BACKENDS
 
-git worktree add --detach ../ranking-before 4dca731
+git worktree add --detach ../ranking-before e9161b1
 cp scripts/run-evals-live.ts ../ranking-before/scripts/ && cp .env.local ../ranking-before/
 cd ../ranking-before && npm ci
 npm run evals:live -- --id=ranking-before --set=holdout2 --arms=agentic,full --repeats=3 --max-usd=0.60 $BACKENDS

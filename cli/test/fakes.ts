@@ -15,6 +15,8 @@ export const TELEMETRY_CONFIG = {
   logs: { selector: '{service_name="$service"}' },
 };
 
+export const DEPLOYS_CONFIG = { ...TELEMETRY_CONFIG, deploys: { query: 'count by (version) (app_build_info{service="$service"})' } };
+
 type ModelRequest = { system: string; input: { evidence: unknown; alert: { service: string } } };
 
 /** Plans nothing, then cites the records it was given. */
@@ -47,6 +49,12 @@ export async function startFakes(ports: { prometheus?: number; loki?: number; mo
     const url = new URL(req.url!, "http://fake"), query = url.searchParams.get("query")!, time = Number(url.searchParams.get("time"));
     metricQueries.push(query);
     if (state.brokenQuery && query.startsWith(state.brokenQuery)) return json(res, { status: "error", errorType: "bad_data", error: 'invalid parameter "query": 1:9: parse error: unclosed left parenthesis' }, 400);
+    if (url.pathname.endsWith("/query_range")) {
+      const [start, end, step] = ["start", "end", "step"].map(name => Number(url.searchParams.get(name))), middle = (start + end) / 2;
+      const samples = Array.from({ length: Math.floor((end - start) / step) + 1 }, (_, i) => [start + i * step, "2"] as const);
+      const result = [{ metric: { version: "v1" }, values: samples.filter(([t]) => t < middle) }, { metric: { version: "v2" }, values: samples.filter(([t]) => t >= middle) }];
+      return json(res, { status: "success", data: { resultType: "matrix", result: query.includes('"checkout"') ? result : [] } });
+    }
     const current = time > Date.now() / 1000 - 600, value = query.startsWith("errors") ? (current ? "24" : "0.2") : (current ? "100" : "30");
     json(res, { status: "success", ...(state.warning ? { warnings: [state.warning] } : {}), data: { resultType: "vector", result: query.includes('"checkout"') ? [{ metric: { service: "checkout" }, value: [time, value] }] : [] } });
   }, ports.prometheus);
