@@ -127,6 +127,16 @@ describe("sre investigate", () => {
     expect(JSON.stringify(fakes.modelRequests)).toContain("error_ratio: query failed");
     expect(JSON.stringify(fakes.modelRequests)).not.toContain("parse error");
   });
+  it("tells the model that metrics can be incomplete, and shows the warning itself only to the operator", async () => {
+    fakes.state.warning = "store c2 is Unavailable";
+    const { code, out, err } = await sre(["investigate", "--service", "checkout"], live());
+    expect(code).toBe(0);
+    expect(err).toMatch(/warning for .*pool_in_use.*: store c2 is Unavailable/);
+    expect(out).toContain("Prometheus answered with a warning for every metric");
+    expect(JSON.stringify(fakes.modelRequests)).toContain("Prometheus answered with a warning for every metric");
+    expect(out + JSON.stringify(fakes.modelRequests)).not.toContain("store c2");
+    expect(await sre(["investigate", "--service", "chekout"], { ...live(), LOKI_URL: "" })).toMatchObject({ err: expect.stringContaining("rests on the alert text alone") });
+  });
   it("withholds a diagnosis that cites evidence it was not given", async () => {
     const answer = fakes.state.answer;
     fakes.state.answer = request => JSON.parse(JSON.stringify(answer(request)).replaceAll(/prom-[0-9a-f]+/g, "prom-invented"));
@@ -155,6 +165,13 @@ describe("sre check", () => {
     expect(code).toBe(2);
     expect(out).toContain("pool_in_use = 100 connections");
     expect(err).toBe('error: error_ratio: Prometheus returned HTTP 400: invalid parameter "query": 1:9: parse error: unclosed left parenthesis\n');
+  });
+  it("shows a warning without failing, and still says when nothing was found", async () => {
+    fakes.state.warning = "store c2 is Unavailable";
+    const found = await sre(["check", "--service", "checkout"], sources());
+    expect(found).toMatchObject({ code: 0, out: expect.stringContaining("can be incomplete or wrong"), err: expect.stringMatching(/^warning: .*: store c2 is Unavailable\n$/) });
+    expect(found.out).not.toContain("store c2");
+    expect(await sre(["check", "--service", "chekout"], { ...sources(), LOKI_URL: "" })).toMatchObject({ code: 4, out: expect.stringContaining("samples can be missing"), err: expect.stringContaining("Check the service name") });
   });
   it("gives one reason once for all queries it stopped, and names a refused redirect", async () => {
     expect((await sre(["check", "--service", "checkout"], { ...sources(), PROMETHEUS_URL: "http://127.0.0.1:9", LOKI_URL: "" })).err).toMatch(/^error: error_ratio, pool_in_use: Prometheus could not be reached.*\n$/);

@@ -69,7 +69,7 @@ npm ci && npm run build:cli
    sre check --env-file .env.local --config telemetry.config.json --service checkout
    ```
 
-   If a query fails, it prints the reason and ends with exit code 2.
+   If a query fails, it prints the reason and ends with exit code 2. A `warning:` line means that the backend answered, but says that the data can be incomplete or wrong. That does not change the exit code.
 
 ## sre investigate
 

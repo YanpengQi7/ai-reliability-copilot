@@ -3,7 +3,7 @@ import { evidenceItem, type EvidenceItem } from "../agent/evidence";
 import type { TelemetryAdapter } from "../agent/tools";
 import { retrieveContext } from "../kb";
 import type { TelemetryConfig } from "./config";
-import type { ReadFailureListener } from "./http";
+import type { ReadFailureListener, ReadWarningListener } from "./http";
 import { readLokiLogs } from "./loki";
 import { readPrometheusMetrics } from "./prometheus";
 
@@ -13,7 +13,7 @@ import { readPrometheusMetrics } from "./prometheus";
  * check instead of an empty result that could be mistaken for "nothing found".
  */
 export class LiveTelemetryAdapter implements TelemetryAdapter {
-  constructor(private readonly config: TelemetryConfig, private readonly opts: { at: string; allowInternalKb: boolean; onFailure?: ReadFailureListener }) {}
+  constructor(private readonly config: TelemetryConfig, private readonly opts: { at: string; allowInternalKb: boolean; onFailure?: ReadFailureListener; onWarning?: ReadWarningListener }) {}
 
   sources() {
     const { prometheus, loki } = this.config;
@@ -30,16 +30,16 @@ export class LiveTelemetryAdapter implements TelemetryAdapter {
 
   async read(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<EvidenceItem[]> {
     signal?.throwIfAborted();
-    const { at, onFailure } = this.opts, { prometheus, loki } = this.config;
+    const { at, onFailure, onWarning } = this.opts, { prometheus, loki } = this.config;
     const service = String(input.service ?? "").trim();
     const limit = typeof input.limit === "number" ? input.limit : 12;
     switch (tool) {
       case "get_metrics":
         if (!prometheus) throw new Error("No metrics source is connected");
-        return readPrometheusMetrics({ ...this.config, prometheus }, { service, at, signal, onFailure, filter: typeof input.filter === "string" ? input.filter : undefined });
+        return readPrometheusMetrics({ ...this.config, prometheus }, { service, at, signal, onFailure, onWarning, filter: typeof input.filter === "string" ? input.filter : undefined });
       case "get_logs":
         if (!loki) throw new Error("No log source is connected");
-        return readLokiLogs({ ...this.config, loki }, { service, at, signal, limit, query: typeof input.query === "string" ? input.query : undefined })
+        return readLokiLogs({ ...this.config, loki }, { service, at, signal, limit, onFailure, onWarning, query: typeof input.query === "string" ? input.query : undefined })
           .catch(error => { onFailure?.("logs", error); throw error; });
       case "get_deploy_history":
         throw new Error("No deploy history source is connected");

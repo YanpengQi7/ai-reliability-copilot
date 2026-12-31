@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: data that Prometheus, Thanos, Mimir or Loki marks with a warning looked complete, for example when a Thanos store does not answer. `sre check`, `sre investigate` and the MCP tools now say that data can be incomplete, also when nothing was found. `sre check` and `sre investigate` print the warning itself on standard error; it does not go to the model. A warning does not change the exit code. Info annotations such as `metric might not be a counter` are not shown.
+- Fixed: our own limits were not always visible. The output now says how many log patterns are left out, and how many series of a metric are left out when it is only summarized.
+- Fixed: on a busy service, a failed search for older errors in Loki was hidden. It is now shown, and `sre check` ends with exit code 2 as for any failed query.
+
 ## 0.4.0
 
 - New: `LOKI_ORG_ID` and `PROMETHEUS_ORG_ID` name the tenant, for Loki and Mimir servers that need one. Before, such a server only answered `no org id`.

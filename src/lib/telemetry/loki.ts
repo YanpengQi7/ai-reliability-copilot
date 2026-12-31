@@ -3,7 +3,8 @@ import { z } from "zod";
 import { evidenceItem, formatEvidence, type EvidenceItem } from "../agent/evidence";
 import { EVIDENCE_BUDGET_CHARS } from "../agent/tools";
 import { forService, type TelemetryConfig, type TelemetrySource } from "./config";
-import { getTelemetry, TelemetryReadError } from "./http";
+import { backendWarnings, getTelemetry, TelemetryReadError, type ReadFailureListener, type ReadWarningListener } from "./http";
+import { partialNotice } from "./partial";
 import { redactTelemetry } from "./redact";
 
 const FETCH_LINES = 500;
@@ -31,26 +32,32 @@ function pattern(line: string): string {
 const SEVERE_WORDS = "\\b(fatal|panic|critical|error|exception|oomkilled)\\b";
 const SEVERE = new RegExp(SEVERE_WORDS, "i");
 
-export async function readLokiLogs(config: TelemetryConfig & { loki: TelemetrySource }, opts: { service: string; query?: string; limit: number; at: string; signal?: AbortSignal }): Promise<EvidenceItem[]> {
+export async function readLokiLogs(config: TelemetryConfig & { loki: TelemetrySource }, opts: { service: string; query?: string; limit: number; at: string; signal?: AbortSignal; onFailure?: ReadFailureListener; onWarning?: ReadWarningListener }): Promise<EvidenceItem[]> {
   if (!config.logs) throw new TelemetryReadError("No Loki selector is configured");
   const end = BigInt(Date.parse(opts.at)) * BigInt(1_000_000);
   const start = end - BigInt(config.logs.lookback_minutes) * BigInt(60_000_000_000);
   const literal = opts.query?.trim().replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
   const matching = (regex: string) => ` |~ ${JSON.stringify(`(?i)${regex}`)}`;
   const selector = forService(config.logs.selector, opts.service) + (literal ? matching(literal) : "");
+  const warnings = new Set<string>();
   const fetchLines = async (query: string) => {
-    const parsed = RangeResponse.safeParse(await getTelemetry("Loki", config.loki, "/loki/api/v1/query_range",
-      { query, start: String(start), end: String(end), limit: String(FETCH_LINES), direction: "backward" }, opts.signal));
+    const body = await getTelemetry("Loki", config.loki, "/loki/api/v1/query_range",
+      { query, start: String(start), end: String(end), limit: String(FETCH_LINES), direction: "backward" }, opts.signal);
+    const parsed = RangeResponse.safeParse(body);
     if (!parsed.success) throw new TelemetryReadError("Loki returned an unexpected response; the selector must produce log streams");
+    for (const warning of backendWarnings(body, config.loki)) warnings.add(warning);
     return parsed.data.data.result.flatMap(s => s.values.map(([ts, text]) => ({ ts: BigInt(ts), text: text.trim() }))).filter(l => l.text && l.ts <= end);
   };
   const newest = await fetchLines(selector);
   const newestFull = newest.length >= FETCH_LINES;
   // On a busy service the newest lines can span seconds, so an earlier error
   // needs its own read. If that read fails, the newest lines are still useful.
-  const severe = newestFull ? await fetchLines(selector + matching(SEVERE_WORDS)).catch(() => { opts.signal?.throwIfAborted(); return null; }) : null;
+  const severe = newestFull ? await fetchLines(selector + matching(SEVERE_WORDS)).catch(error => { opts.signal?.throwIfAborted(); opts.onFailure?.("logs (older errors)", error); return null; }) : null;
+  if (warnings.size) opts.onWarning?.("logs", [...warnings]);
   const severeFull = severe ? severe.length >= FETCH_LINES : newestFull;
   const lines = (severe ? [...newest.filter(l => !SEVERE.test(l.text)), ...severe] : newest).sort((a, b) => (a.ts === b.ts ? 0 : a.ts > b.ts ? -1 : 1));
+  const partial = warnings.size ? [partialNotice("log", "loki", opts.service, new Date(opts.at).toISOString(),
+    `${lines.length ? "" : "No log lines matched, but "}Loki answered with a warning${lines.length ? ". Log" : ", so log"} lines can be missing.`)] : [];
   const groups = new Map<string, { count: number; latest: bigint; earliest: bigint; text: string }>();
   for (const line of lines) {
     const key = pattern(line.text), group = groups.get(key);
@@ -80,7 +87,20 @@ export async function readLokiLogs(config: TelemetryConfig & { loki: TelemetrySo
     const id = `loki-${createHash("sha256").update(JSON.stringify([opts.service, observed, text])).digest("hex").slice(0, 12)}`;
     return [...items.slice(0, count), evidenceItem({ id, kind: "log", source: "loki", service: opts.service, observed_at: observed, available_at: observed, text })];
   };
+  /** Says on the last record what our own limits left out, unless a record already does. */
+  const withLimits = (count: number) => {
+    const records = withDetails(count), last = records.at(-1);
+    const left = [
+      ...(ranked.length > shown.length ? [`${shown.length} of ${ranked.length} log patterns shown`] : []),
+      ...(newestFull && !records.some(r => r.text.includes("counts cover only the newest")) ? [`counts cover only the newest ${FETCH_LINES} lines${severe ? ", and errors were read separately" : ""}`] : []),
+      ...(newestFull && !severe ? ["the search for older errors failed"] : []),
+    ];
+    if (!last || !left.length) return [...partial, ...records];
+    const text = `${last.text} [${left.join("; ")}]`;
+    const id = `loki-${createHash("sha256").update(JSON.stringify([opts.service, last.observed_at, text])).digest("hex").slice(0, 12)}`;
+    return [...partial, ...records.slice(0, -1), evidenceItem({ id, kind: "log", source: "loki", service: opts.service, observed_at: last.observed_at, available_at: last.available_at, text })];
+  };
   let count = items.length;
-  while (count > 0 && formatEvidence(withDetails(count)).length > EVIDENCE_BUDGET_CHARS) count--;
-  return withDetails(count);
+  while (count > 0 && formatEvidence(withLimits(count)).length > EVIDENCE_BUDGET_CHARS) count--;
+  return withLimits(count);
 }
