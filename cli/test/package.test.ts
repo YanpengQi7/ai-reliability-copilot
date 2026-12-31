@@ -165,7 +165,7 @@ describe("sre check", () => {
     expect((await sre(["check", "--service", "checkout"], sources())).out).not.toContain("get_deploy_history");
     const { code, out } = await sre(["check", "--service", "checkout", "--config", "deploys.json"], sources());
     expect(code).toBe(0);
-    expect(out).toMatch(/get_deploy_history: 2 records\n {2}- 1 version change seen/);
+    expect(out).toMatch(/get_deploy_history: 2 records\n {2}- 1 new version was seen/);
     expect(await sre(["check", "--service", "chekout", "--config", "deploys.json"], { ...sources(), LOKI_URL: "" })).toMatchObject({ code: 4, out: expect.stringContaining("Whether something was deployed is unknown") });
     fakes.state.brokenQuery = "count by";
     expect(await sre(["check", "--service", "checkout", "--config", "deploys.json"], sources())).toMatchObject({ code: 2, err: expect.stringMatching(/^error: deploys: Prometheus returned HTTP 400: /) });

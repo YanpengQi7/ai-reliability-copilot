@@ -71,7 +71,7 @@ describe("deploy history", () => {
     expect(await names(client)).toContain("get_deploy_history");
     expect(client.getInstructions()).toContain("get_deploy_history");
     expect(JSON.parse((await call("list_sources", {})).text).deploy_history).toEqual({ connected: true, lookback_minutes: 1440 });
-    expect(await call("get_deploy_history", { service: "checkout" })).toMatchObject({ isError: false, text: expect.stringContaining("1 version change seen") });
+    expect(await call("get_deploy_history", { service: "checkout" })).toMatchObject({ isError: false, text: expect.stringContaining("1 new version was seen") });
   });
 });
 
