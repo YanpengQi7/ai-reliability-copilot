@@ -1,7 +1,9 @@
 // Diagnose simulated faults through real Prometheus and Loki servers.
 //
 //   npm run evals:live -- --prometheus=<bin> --promtool=<bin> --loki=<bin> \
-//     --id=<run> [--set=dev|holdout] [--repeats=1] [--max-usd=0.30] [--arms=agentic,full,alert]
+//     --id=<run> [--set=dev|holdout|holdout2] [--repeats=1] [--max-usd=0.30] [--arms=agentic,full,alert]
+//
+// Add --evidence to print what the investigator reads, without a key or any model call.
 //
 // Telemetry is generated, but it is stored in and queried from real backends
 // through the production adapter. The injected fault is the ground truth.
@@ -19,6 +21,7 @@ import { calcCost, normalizeUsage } from "../src/lib/cost";
 import { DiagnosisValidationError } from "../src/lib/agent/diagnosisValidation";
 import type { Diagnosis } from "../src/lib/agent/diagnosis";
 import { alertEvidence } from "../src/lib/agent/evidence";
+import { dispatchTool } from "../src/lib/agent/tools";
 import { runInvestigation, type InvestigationModel, type InvestigationState } from "../src/lib/agent/runtime";
 import { loadTelemetryConfig } from "../src/lib/telemetry/config";
 import { LiveTelemetryAdapter } from "../src/lib/telemetry/liveAdapter";
@@ -62,8 +65,27 @@ const HOLDOUT: Fault[] = [
   { service: "badges", truth: "no_fault", during: {}, logs: [] },
   { service: "themes", truth: "no_fault", during: { request_rate: 138, cpu_utilization: 39 }, logs: [] },
 ];
-const SET = arg("set", "dev");
-const FAULTS = SET === "holdout" ? HOLDOUT : DEV;
+// Written on 2026-12-31 for the cause-ranking change in diagnosisPrompt.ts, before any model saw them.
+// In the first six, the logs name only a symptom. In the next four the saturated
+// resource is the origin and another signal moved a little, so blaming the other signal is a miss.
+// Do not tune prompts or the adapter on these; add new cases instead.
+const HOLDOUT2: Fault[] = [
+  { service: "billing", truth: "cache_failure", during: { error_ratio: 5, latency_p99: 1.6, cache_hit_ratio: 61, db_pool_utilization: 84, db_query_latency_p99: 0.05 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 38 }] },
+  { service: "tickets", truth: "cache_failure", during: { error_ratio: 6, latency_p99: 3, cache_hit_ratio: 20, cpu_utilization: 93, db_query_latency_p99: 0.11 }, logs: [{ text: "WARN worker heartbeat delayed 2800ms", count: 45 }] },
+  { service: "delivery", truth: "dependency_slow", during: { error_ratio: 13, latency_p99: 4.6, dependency_latency_p99: 4.2, db_pool_utilization: 96 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 60 }] },
+  { service: "reports", truth: "database_slow", during: { error_ratio: 9, latency_p99: 2.6, db_query_latency_p99: 1.4, db_pool_utilization: 71 }, logs: [{ text: "WARN request queue full, shedding load", count: 55 }] },
+  { service: "signup", truth: "traffic_surge", during: { request_rate: 560, error_ratio: 9, latency_p99: 2.9, cpu_utilization: 64, db_pool_utilization: 99 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 70 }] },
+  { service: "coupons", truth: "memory_exhaustion", during: { error_ratio: 7, latency_p99: 1.9, memory_utilization: 97, container_restarts: 4, db_pool_utilization: 62 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 30 }] },
+  { service: "loyalty", truth: "db_pool_exhaustion", during: { request_rate: 151, error_ratio: 19, latency_p99: 4.8, db_pool_utilization: 100 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 80 }] },
+  { service: "returns", truth: "db_pool_exhaustion", during: { error_ratio: 14, latency_p99: 5, db_pool_utilization: 100, db_query_latency_p99: 0.027 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 65 }] },
+  { service: "stock", truth: "db_pool_exhaustion", during: { error_ratio: 17, latency_p99: 5.2, db_pool_utilization: 100, cache_hit_ratio: 90 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 72 }] },
+  { service: "geocode", truth: "cpu_saturation", during: { request_rate: 155, error_ratio: 4, latency_p99: 3.6, cpu_utilization: 98 }, logs: [{ text: "WARN worker heartbeat delayed 3100ms", count: 40 }] },
+  { service: "labels", truth: "no_fault", during: {}, logs: [] },
+  { service: "locale", truth: "no_fault", during: { request_rate: 150, cpu_utilization: 44, cache_hit_ratio: 91 }, logs: [] },
+];
+const SETS: Record<string, Fault[]> = { dev: DEV, holdout: HOLDOUT, holdout2: HOLDOUT2 };
+const SET = arg("set", "dev")!;
+const FAULTS = SETS[SET] ?? [];
 // Present for every service so that neither is a hint.
 const ROUTINE = [{ text: "INFO feature flags refreshed", count: 15 }, { text: "INFO build 4127 running since last week", count: 1 }, { text: "WARN deprecated header x-client-version", count: 20 }];
 
@@ -205,19 +227,34 @@ function summarize(rows: Row[]) {
   }));
 }
 
+/** Prints the general reads of each service as the investigator gets them. Calls no model. */
+async function showEvidence(at: string) {
+  const telemetry = loadTelemetryConfig({ PROMETHEUS_URL: `http://127.0.0.1:${PROM_PORT}`, LOKI_URL: `http://127.0.0.1:${LOKI_PORT}`, TELEMETRY_CONFIG: "evals/live-faults.config.json" })!;
+  for (const fault of FAULTS) {
+    const adapter = new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false });
+    for (const tool of ["get_metrics", "get_logs"]) {
+      const step = await dispatchTool(1, tool, { service: fault.service }, { ctx: { raw_context: "" }, callCounts: {}, evidenceAt: at, adapter });
+      console.log(`\n${fault.service} (${fault.truth}) ${tool}: ${step.status}${step.reason ? `/${step.reason}` : ""}, ${step.observation.length} characters`);
+      for (const e of step.evidence ?? []) console.log(`  ${e.measurement ? "measured" : "text only"} | ${e.text}`);
+    }
+  }
+}
+
 async function main() {
+  const evidenceOnly = process.argv.includes("--evidence");
   const id = arg("id"), repeats = Number(arg("repeats", "1")), arms = arg("arms", "agentic,full,alert")!.split(",");
-  if (!id || !/^[a-z0-9-]+$/.test(id)) throw new Error("Pass --id=<lowercase-run-name>");
+  if (!evidenceOnly && (!id || !/^[a-z0-9-]+$/.test(id))) throw new Error("Pass --id=<lowercase-run-name>");
   if (!(maxUsd > 0) || !Number.isInteger(repeats) || repeats < 1) throw new Error("Invalid --max-usd or --repeats");
   if (arms.some(a => !["agentic", "full", "alert"].includes(a))) throw new Error("Unknown arm");
-  if (SET !== "dev" && SET !== "holdout") throw new Error("--set must be dev or holdout");
-  if (!process.env.DEEPSEEK_API_KEY) throw new Error("DEEPSEEK_API_KEY is not set in .env.local");
+  if (!Object.hasOwn(SETS, SET)) throw new Error("--set must be dev, holdout or holdout2");
+  if (!evidenceOnly && !process.env.DEEPSEEK_API_KEY) throw new Error("DEEPSEEK_API_KEY is not set in .env.local");
   const output = `evals/runs/${id}`;
-  if (existsSync(output)) throw new Error(`${output} already exists; choose a new --id`);
+  if (!evidenceOnly && existsSync(output)) throw new Error(`${output} already exists; choose a new --id`);
   const dir = mkdtempSync(join(tmpdir(), "live-faults-")), atSeconds = Math.floor(Date.now() / 1000), at = new Date(atSeconds * 1000).toISOString();
   let stop = () => {};
   try {
     stop = await startBackends(dir, atSeconds);
+    if (evidenceOnly) return await showEvidence(at);
     const jobs = Array.from({ length: repeats }, (_, repeat) => FAULTS.flatMap(f => arms.map(arm => ({ arm, f, repeat })))).flat();
     const planned = jobs.length, rows: Row[] = [];
     let capped = false;

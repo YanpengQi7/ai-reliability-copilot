@@ -134,6 +134,37 @@ describe("wide metric catalogs", () => {
     expect(step.evidence![1].measurement).toMatchObject({ metric: "metric_10", value: 2 });
     for (let i = 0; i < 10; i++) expect(step.observation).toContain(`metric_${i} 94 %`);
   });
+  // Now and one hour earlier. The logs of this incident would name only the pool.
+  const incident: Record<string, [string, string, string]> = {
+    error_ratio: ["%", "6.98704", "0.200295"], latency_p99: ["s", "2.40661", "0.298503"], db_pool_utilization: ["%", "87.4721", "30.1402"],
+    db_query_latency_p99: ["s", "0.0899724", "0.0199001"], cache_hit_ratio: ["%", "34.9422", "93.2351"], request_rate: ["req/s", "119.903", "119.592"],
+  };
+  const readIncident = (changes: typeof incident = {}, service = "invoices-api") => {
+    const values = { ...incident, ...changes };
+    fetchMock.mockImplementation(async url => {
+      const q = new URL(url).searchParams, [, now, before] = values[q.get("query")!.split("{")[0]];
+      return vector([{}, q.get("time") === String(Date.parse(at) / 1000) ? now : before]);
+    });
+    return run("get_metrics", { service }, { ...config, metrics: Object.entries(values).map(([name, [unit]]) => ({ name, unit, window: "5m", query: `${name}{service="$service"}` })) });
+  };
+  const measured = (step: Awaited<ReturnType<typeof run>>) => step.evidence!.flatMap(e => e.measurement?.metric ?? []);
+  it("counts a falling hit ratio by its misses, so it keeps a value that a claim can cite", async () => {
+    const step = await readIncident({}, "invoices-api-production-eu-west-1-blue-deployment-primary");
+    // The budget has no room for every detail here, so the order decides which one is only listed.
+    expect(step.observation).toContain("Also changed");
+    expect(measured(step).slice(0, 2)).toEqual(["error_ratio", "cache_hit_ratio"]);
+  });
+  it("does not call a clear fall from near 100% steady, but ignores a small one", async () => {
+    // Misses went from 6% to 20%, which is still less than 20% of the hit ratio itself.
+    expect(measured(await readIncident({ cache_hit_ratio: ["%", "80", "94"] }))).toContain("cache_hit_ratio");
+    const small = await readIncident({ cache_hit_ratio: ["%", "91", "94"] });
+    expect(measured(small)).not.toContain("cache_hit_ratio");
+    expect(small.observation).toContain("cache_hit_ratio 91 % (was 94)");
+  });
+  it("does not raise a filling resource, or a value that is not a share of 100", async () => {
+    const step = await readIncident({ db_pool_utilization: ["%", "40", "33"], cache_hit_ratio: ["%", "260", "300"], request_rate: ["req/s", "80", "94"] });
+    expect(measured(step)).toEqual(["error_ratio", "latency_p99", "db_query_latency_p99"]);
+  });
   it("treats a metric without a baseline as changed", async () => {
     fetchMock.mockImplementation(async url => new URL(url).searchParams.get("time") === String(Date.parse(at) / 1000) || !url.includes("m3%7B") ? vector([{}, "50"]) : vector());
     const step = await run("get_metrics", { service: "checkout" }, wide);
