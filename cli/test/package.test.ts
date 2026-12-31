@@ -53,8 +53,9 @@ describe("installed package", () => {
     expect(await sre(["--version"])).toEqual({ code: 0, out: `${version}\n`, err: "" });
   });
   it("explains its commands, and refuses unknown ones", async () => {
-    expect(await sre(["--help"])).toMatchObject({ code: 0, out: expect.stringMatching(/sre investigate[\s\S]*sre check[\s\S]*sre vllm[\s\S]*sre mcp[\s\S]*sre analyze/) });
+    expect(await sre(["--help"])).toMatchObject({ code: 0, out: expect.stringMatching(/^sre: .*\n\n.*vLLM.*\n {2}sre vllm http[\s\S]*sre investigate[\s\S]*sre check[\s\S]*sre mcp[\s\S]*sre analyze/) });
     expect(await sre(["investigate", "--help"])).toMatchObject({ code: 0, out: expect.stringContaining("--service") });
+    expect(await sre(["analyze", "--help"])).toMatchObject({ code: 0, out: expect.stringContaining("SRE_COPILOT_URL") });
     expect(await sre(["restart"])).toMatchObject({ code: 1, err: expect.stringContaining("unknown command: restart") });
   });
 });

@@ -190,6 +190,10 @@ describe("live Loki reads", () => {
     expect(step.evidence![0]).toMatchObject({ kind: "log", observed_at: "2026-12-01T11:59:59.999999995Z", text: "ERROR pool exhausted after 30s" });
     expect(step.evidence![1].text).toContain("2 similar lines");
   });
+  it("groups lines that differ only in an ID, not those that differ in words like it", async () => {
+    fetchMock.mockResolvedValue(streams(...["job 3f2a-bead-01 done", "job 77aa-cafe-9c done", "job a-b-a-b-a-b done", "job b-a-b-a-b-a done"].map((text, i): [string, string] => [String(atNs - BigInt(i)), text])));
+    expect((await run("get_logs", { service: "checkout" })).evidence!.map(e => e.text.replace(/ \[2 similar.*/, " x2"))).toEqual(["job 3f2a-bead-01 done x2", "job a-b-a-b-a-b done", "job b-a-b-a-b-a done"]);
+  });
   it("escapes the search text so it stays a literal", async () => {
     fetchMock.mockResolvedValue(streams());
     const step = await run("get_logs", { service: "checkout", query: 'a.b" |= "x' });
@@ -300,6 +304,20 @@ describe("credential redaction", () => {
   });
   it.each(["tokens=512 model=x", "GET http://api:8080/cart 200", "connection pool exhausted: active=80 max=80"])("keeps diagnostic text: %s", line => {
     expect(redactTelemetry(line)).toBe(line);
+  });
+  it.each([
+    ["spring.datasource.password=hunter2secret", "spring.datasource.password=[REDACTED]"],
+    ["--set auth-token='hunter2 secret' x", "--set auth-token=[REDACTED] x"],
+    ['{"-x.api-key" : "hunter2\\"secret"}', '{"-x.api-key" : [REDACTED]}'],
+    ["dial amqp+ssl://app:hunter2secret@mq", "dial amqp+ssl://app:[REDACTED]@mq"],
+  ])("keeps the whole name, also at the end of a long text: %s", (line, clean) => {
+    for (const before of ["", "a.b-".repeat(5_000)]) expect(redactTelemetry(before + line)).toBe(before + clean);
+  });
+  it.each(["a.", "a-", "com.example-"])("stays fast on a very long log line of %s", async text => {
+    fetchMock.mockResolvedValue(streams([String(atNs), `ERROR ${text.repeat(100_000 / text.length)} password=hunter2secret`]));
+    const started = Date.now();
+    expect((await run("get_logs", { service: "checkout" })).evidence![0].text).toMatch(/^ERROR .*… \[truncated\]$/);
+    expect(Date.now() - started).toBeLessThan(1_500);
   });
   it("applies to log evidence before it can reach a model", async () => {
     fetchMock.mockResolvedValue(streams([String(atNs), "ERROR pool exhausted password=hunter2secret"]));
