@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changed: `sre investigate` now asks the model to compare every changed signal before it blames a full pool, queue or CPU, and to list the most likely cause first. The effect on the results is not measured yet.
+- Fixed: a hit ratio or success rate that fell from near 100% was sorted last, or listed as steady, although misses or failures had grown many times. A fall of 5 points or more now also counts by what is missing to 100%.
 - Fixed: data that Prometheus, Thanos, Mimir or Loki marks with a warning looked complete, for example when a Thanos store does not answer. `sre check`, `sre investigate` and the MCP tools now say that data can be incomplete, also when nothing was found. `sre check` and `sre investigate` print the warning itself on standard error; it does not go to the model. A warning does not change the exit code. Info annotations such as `metric might not be a counter` are not shown.
 - Fixed: our own limits were not always visible. The output now says how many log patterns are left out, and how many series of a metric are left out when it is only summarized.
 - Fixed: on a busy service, a failed search for older errors in Loki was hidden. It is now shown, and `sre check` ends with exit code 2 as for any failed query.

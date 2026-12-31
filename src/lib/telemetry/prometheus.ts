@@ -12,6 +12,7 @@ const MAX_SERIES_PER_METRIC = 5;
 // budget, which silently hides whichever metrics happen to be listed last.
 const MAX_DETAILED_ITEMS = 5;
 const STEADY_CHANGE = 0.2;
+const MIN_FALL_POINTS = 5;
 const MAX_WARNED_NAMES_CHARS = 300;
 
 const Sample = z.tuple([z.number(), z.string()]);
@@ -42,6 +43,18 @@ async function instant(source: TelemetrySource, query: string, atMs: number, sco
     value: parseValue(value[1]),
   }));
   return { series, warnings };
+}
+
+/**
+ * How much a value moved, from 0 to 1. A hit ratio or success rate that falls from
+ * near 100% looks small next to its own size, although misses or failures grew many
+ * times, so a clear fall of a percentage also counts by what is missing to 100.
+ */
+function relativeChange(value: number, before: number, unit: string): number {
+  const scale = Math.max(Math.abs(value), Math.abs(before));
+  const change = scale === 0 ? 0 : Math.abs(value - before) / scale;
+  const fell = unit === "%" && value >= 0 && before <= 100 && before - value >= MIN_FALL_POINTS;
+  return fell ? Math.max(change, (before - value) / (100 - value)) : change;
 }
 
 const show = (value: number) => Number.isFinite(value) ? String(value) : `${value} (not a usable number)`;
@@ -79,9 +92,8 @@ export async function readPrometheusMetrics(config: TelemetryConfig & { promethe
       const before = baseline.status === "fulfilled" ? baseline.value.series.find(b => b.labels === series.labels) : undefined;
       const previous = baseline.status === "rejected" ? "baseline query failed" : before ? `${config.baseline_minutes}m earlier: ${show(before.value)}` : "no baseline sample";
       const omitted = index === 0 && current.value.series.length > MAX_SERIES_PER_METRIC ? ` Showing ${MAX_SERIES_PER_METRIC} of ${current.value.series.length} series.` : "";
-      const scale = before ? Math.max(Math.abs(series.value), Math.abs(before.value)) : NaN;
       // Unknown or non-finite comparisons count as changed, so they are never summarized away.
-      const change = !before ? Number.MAX_VALUE : scale === 0 ? 0 : Math.abs(series.value - before.value) / scale;
+      const change = before ? relativeChange(series.value, before.value, metric.unit) : Number.MAX_VALUE;
       return { change: Number.isNaN(change) ? Number.MAX_VALUE : change, brief: `${name} ${show(series.value)} ${metric.unit} (was ${before ? show(before.value) : "unknown"})${omitted.replace(/^ (.*)\.$/, " [$1]")}`, evidence: item(`${name} = ${show(series.value)} ${metric.unit} (window ${metric.window}); ${previous}.${omitted}`,
         Number.isFinite(series.value) ? { metric: name, value: series.value, unit: metric.unit, window: metric.window } : undefined) };
     });

@@ -23,9 +23,41 @@ No run marked a wrong cause as `supported`. That says little about calibration: 
 
 ## Still failing
 
-- `invoices` (cache failure): all versions ranked connection-pool exhaustion first in every repeat. The cache hit ratio fell from 94% to 35%, but the logs mention only the pool.
+- `invoices` (cache failure): all versions ranked connection-pool exhaustion first in every repeat. The cache hit ratio fell from 94% to 35%, but the logs mention only the pool. A change for this was made on 2026-12-31 and is **not measured yet**, see below.
 - Healthy controls: 3 of 5 agent runs after the fixes were withheld for missing citations. The single call answered all 4 of its control runs with insufficient evidence.
 - The agent spends a step on deploy history, which has no live source, and then often lists a bad deploy as a secondary hypothesis.
+
+## Follow-up, 2026-12-31: causes hidden behind a full pool
+
+**No model has run with this change. Whether it helps is unknown.** The results above are from before it.
+
+What the reads show, printed with `--evidence` from real Prometheus and Loki servers, without a model:
+
+- **The cache value was not missing.** The general read held it, with a value that a claim can cite. The evidence was the same on 2026-12-19 and in the code just before this change, so nothing in between affects this case.
+- **The logs alone do not explain it.** `wallet` has the same pool error, and there the single call also blamed the pool in all three repeats, although query latency had risen from 0.02 s to 2.2 s. The agent got `wallet` right.
+- **Nothing told the model how to rank.** The instructions never said that the order of causes matters, or that a full pool can be the effect of an earlier change. This is the likely main reason. It is an inference: only a run with a model can confirm it.
+- **The cache change was understated.** Changed metrics are sorted by relative change. The hit ratio fell by 63%, the smallest of the five changes, so it came last. But misses rose from 6% to 65%, about ten times. When details do not fit the size limit, the last metric loses the value that a claim can cite. `invoices` was 14 characters below that limit, so a longer service name was enough. A fall from 94% to 80% was even listed as steady.
+
+What changed:
+
+1. The instructions ask for causes in order, best explanation first. Before a full pool, queue, worker set or CPU is ranked first, every other changed signal must be compared as its possible origin. If none explains it, the full resource stays first. The text names no cache and no evaluation case.
+2. A percentage that falls by at least 5 points also counts by what is missing to 100%. The cache is now second in `invoices`.
+
+`holdout2` has ten new faults and two healthy controls, written before any model saw them. In six faults the logs name only a symptom. In four the full resource is the real origin, to show if the new instructions make the model blame other signals too often. The author knew the change when writing them, so they are unseen by the model, not independent.
+
+To measure it, run the same cases on the code before and after. By the earlier means each run should cost about $0.40. Each stops at an estimated $0.60, so both together cost at most about $1.20:
+
+```bash
+BACKENDS="--prometheus=$PWD/prometheus --promtool=$PWD/promtool --loki=$PWD/loki"
+npm run evals:live -- --id=ranking-after --set=holdout2 --arms=agentic,full --repeats=3 --max-usd=0.60 $BACKENDS
+
+git worktree add --detach ../ranking-before 4dca731
+cp scripts/run-evals-live.ts ../ranking-before/scripts/ && cp .env.local ../ranking-before/
+cd ../ranking-before && npm ci
+npm run evals:live -- --id=ranking-before --set=holdout2 --arms=agentic,full --repeats=3 --max-usd=0.60 $BACKENDS
+```
+
+Compare `top1` for both, and look at `loyalty`, `returns`, `stock` and `geocode` separately: a loss there means that the change only moved the error.
 
 ## Method
 

@@ -57,6 +57,24 @@ describe("shared runtime evidence ingestion", () => {
     expect(result.evidence.map(item => item.id)).toEqual(["alert-context", valid.id]);
     expect(result.diagnosis.claims[0].evidence_ids).toEqual([valid.id]);
   });
+  it("asks every step to rank origins before the saturation they cause, without naming a kind of fault", async () => {
+    const systems: string[] = [];
+    const answer = { summary: "Pool full", conclusion_status: "tentative", severity: null, severity_reasoning: "Scope missing", root_causes: [], mitigation_plan: [], missing_information: ["Scope"] };
+    const model: InvestigationModel = { async call(schema, system) {
+      systems.push(system);
+      if (!Object.is(schema, DiagnosisSchema)) return schema.parse({ hypotheses: [], done: true, tool: "get_logs", query: "", reason: "Enough" });
+      // The first answer cites unknown evidence, so that the correction prompt is used too.
+      return schema.parse({ ...answer, claims: systems.length < 3 ? [{ id: "c1", text: "x", kind: "observed", evidence_ids: ["unknown"] }] : [] });
+    } };
+    await runInvestigation({ input: { raw_context: "", service: alert.service }, alert, initialEvidence: [alertEvidence(alert)], model, adapter: { read: async () => [] }, repairInvalid: true });
+    expect(systems).toHaveLength(3);
+    for (const system of systems) {
+      expect(system).toContain("Order root_causes from the best to the weakest explanation");
+      expect(system).toContain("If none does, rank the saturation itself first");
+      // A hint about one evaluation case would make its score meaningless.
+      expect(system).not.toMatch(/\bcache|hit ratio|redis/i);
+    }
+  });
   it("does not correct a rejected diagnosis unless asked, so evals measure first answers", async () => {
     const call = vi.fn(async (schema: unknown) => Object.is(schema, DiagnosisSchema)
       ? { summary: "x", conclusion_status: "tentative", severity: null, severity_reasoning: "", root_causes: [], claims: [{ id: "c1", text: "x", kind: "observed", evidence_ids: ["unseen"] }], mitigation_plan: [], missing_information: [] }
