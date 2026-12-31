@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - New: `LOKI_ORG_ID` and `PROMETHEUS_ORG_ID` name the tenant, for Loki and Mimir servers that need one. Before, such a server only answered `no org id`.
 - Service names may contain `/`, as in the `job` label `namespace/service` that OpenTelemetry sets.
