@@ -92,6 +92,44 @@ Vercel production deployments fail closed for MCP and webhook traffic when
 these tokens are missing. Set `ALLOW_PUBLIC_MACHINE_API=true` only for an
 intentionally public deployment.
 
+### Deploy history
+
+Without this setting, an investigation has no deploy history and says so. To
+connect it, add a `deploys` query to your telemetry config. It is read from the
+Prometheus server in `PROMETHEUS_URL`, so it needs no other credentials.
+
+```json
+"deploys": {
+  "query": "count by (version) (app_build_info{service=\"$service\"})",
+  "lookback_minutes": 1440
+}
+```
+
+The query must return one series for each version, with a label that names the
+version. A version counts as present while its value is above 0. Choose one that
+fits your metrics:
+
+| You have | Query |
+|---|---|
+| A build info metric in your app | `count by (version) (app_build_info{service="$service"})` |
+| kube-state-metrics | `count by (image) (kube_pod_container_info{namespace="shop",container="$service"})` |
+| OpenTelemetry resource attributes | `count by (service_version) (target_info{job="$service"})` |
+
+For kube-state-metrics, the container must have the name of the service. If
+your Prometheus renames the label, use `exported_container`.
+
+Then run `npm run telemetry:check -- --service checkout`, or `sre check`. It
+shows the versions and the times between which each new one was first seen.
+
+- **Do not keep the `pod` or `instance` label.** Scaling would then look like a
+  deploy, so such a query is refused.
+- **What it cannot see:** configuration changes, feature flags, and a new
+  deploy under the same version name, such as `latest`. The evidence says this.
+- `lookback_minutes` can be 10 to 10080 (7 days). The default is one day. Up to
+  one day, versions are compared every minute; for 7 days, every 7 minutes.
+- If the query fails, the investigation records a failed check. If no version
+  has samples, it says that the deploy history is unknown.
+
 ### Access to live telemetry
 
 A production server treats live telemetry as private. This covers `npm start`

@@ -68,8 +68,10 @@ function liveAdapter(telemetry: TelemetryConfig, at: string, { onFailure, onWarn
   return new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false, onFailure, onWarning });
 }
 
+export type LiveTool = "get_metrics" | "get_logs" | "get_deploy_history";
+
 /** One read through the same gate, limits and redaction as the agent's own reads. */
-export function readTelemetry(telemetry: TelemetryConfig, tool: "get_metrics" | "get_logs", input: { service: string } & Record<string, unknown>, at: string, abortSignal?: AbortSignal, listeners?: ReadListeners): Promise<TraceStep> {
+export function readTelemetry(telemetry: TelemetryConfig, tool: LiveTool, input: { service: string } & Record<string, unknown>, at: string, abortSignal?: AbortSignal, listeners?: ReadListeners): Promise<TraceStep> {
   return dispatchTool(1, tool, input, { ctx: { raw_context: "" }, callCounts: {}, adapter: liveAdapter(telemetry, at, listeners), allowInternalKb: false, evidenceAt: at, abortSignal });
 }
 

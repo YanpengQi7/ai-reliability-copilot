@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FAKE_SECRET, startFakes, TELEMETRY_CONFIG, type Fakes } from "./fakes";
+import { DEPLOYS_CONFIG, FAKE_SECRET, startFakes, TELEMETRY_CONFIG, type Fakes } from "./fakes";
 
 let fakes: Fakes, dir: string;
 /** Neither npm's settings for this run nor real keys may reach the commands. */
@@ -23,6 +23,7 @@ beforeAll(async () => {
   // Offline, because the package must not need any other package.
   npm(["install", "--offline", "--no-audit", "--no-fund", "--prefix", join(dir, "app"), join(dir, tarball)], join(dir, "app"));
   writeFileSync(join(dir, "app/telemetry.json"), JSON.stringify(TELEMETRY_CONFIG));
+  writeFileSync(join(dir, "app/deploys.json"), JSON.stringify(DEPLOYS_CONFIG));
 }, 60_000);
 afterAll(async () => { await fakes.close(); rmSync(dir, { recursive: true }); });
 beforeEach(() => fakes.reset());
@@ -158,6 +159,15 @@ describe("sre check", () => {
     expect(out).toContain("timeout acquiring connection");
     expect(out).not.toContain(FAKE_SECRET);
     expect(fakes.modelRequests).toEqual([]);
+  });
+  it("reads the deploy history only when the config has a query for it", async () => {
+    expect((await sre(["check", "--service", "checkout"], sources())).out).not.toContain("get_deploy_history");
+    const { code, out } = await sre(["check", "--service", "checkout", "--config", "deploys.json"], sources());
+    expect(code).toBe(0);
+    expect(out).toMatch(/get_deploy_history: 2 records\n {2}- 1 version change seen/);
+    expect(await sre(["check", "--service", "chekout", "--config", "deploys.json"], { ...sources(), LOKI_URL: "" })).toMatchObject({ code: 4, out: expect.stringContaining("Whether something was deployed is unknown") });
+    fakes.state.brokenQuery = "count by";
+    expect(await sre(["check", "--service", "checkout", "--config", "deploys.json"], sources())).toMatchObject({ code: 2, err: expect.stringMatching(/^error: deploys: Prometheus returned HTTP 400: /) });
   });
   it("fails when one of several queries is wrong, and says why", async () => {
     fakes.state.brokenQuery = "errors";

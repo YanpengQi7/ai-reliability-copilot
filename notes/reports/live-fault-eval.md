@@ -25,7 +25,7 @@ No run marked a wrong cause as `supported`. That says little about calibration: 
 
 - `invoices` (cache failure): all versions ranked connection-pool exhaustion first in every repeat. The cache hit ratio fell from 94% to 35%, but the logs mention only the pool.
 - Healthy controls: 3 of 5 agent runs after the fixes were withheld for missing citations. The single call answered all 4 of its control runs with insufficient evidence.
-- The agent spends a step on deploy history, which has no live source, and then often lists a bad deploy as a secondary hypothesis.
+- The agent spends a step on deploy history, which has no live source, and then often lists a bad deploy as a secondary hypothesis. Since then, a [deploy history](../../docs/self-hosting.md#deploy-history) can be connected. Its effect on the diagnoses has not been measured.
 
 ## Method
 

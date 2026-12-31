@@ -3,6 +3,7 @@ import { evidenceItem, type EvidenceItem } from "../agent/evidence";
 import type { TelemetryAdapter } from "../agent/tools";
 import { retrieveContext } from "../kb";
 import type { TelemetryConfig } from "./config";
+import { readPrometheusDeploys } from "./deploys";
 import type { ReadFailureListener, ReadWarningListener } from "./http";
 import { readLokiLogs } from "./loki";
 import { readPrometheusMetrics } from "./prometheus";
@@ -16,13 +17,13 @@ export class LiveTelemetryAdapter implements TelemetryAdapter {
   constructor(private readonly config: TelemetryConfig, private readonly opts: { at: string; allowInternalKb: boolean; onFailure?: ReadFailureListener; onWarning?: ReadWarningListener }) {}
 
   sources() {
-    const { prometheus, loki } = this.config;
+    const { prometheus, loki, deploys } = this.config, deployHistory = Boolean(prometheus && deploys);
     return {
-      overview: [...(prometheus ? ["get_metrics"] : []), ...(loki ? ["get_logs"] : [])],
+      overview: [...(prometheus ? ["get_metrics"] : []), ...(loki ? ["get_logs"] : []), ...(deployHistory ? ["get_deploy_history"] : [])],
       unavailable: {
         ...(prometheus ? {} : { get_metrics: "No metrics source is connected" }),
         ...(loki ? {} : { get_logs: "No log source is connected" }),
-        get_deploy_history: "No deploy history source is connected",
+        ...(deployHistory ? {} : { get_deploy_history: "No deploy history source is connected" }),
         ...(this.opts.allowInternalKb ? {} : { search_runbooks: "Private knowledge retrieval is unavailable for this caller" }),
       } as Record<string, string>,
     };
@@ -30,7 +31,7 @@ export class LiveTelemetryAdapter implements TelemetryAdapter {
 
   async read(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<EvidenceItem[]> {
     signal?.throwIfAborted();
-    const { at, onFailure, onWarning } = this.opts, { prometheus, loki } = this.config;
+    const { at, onFailure, onWarning } = this.opts, { prometheus, loki, deploys } = this.config;
     const service = String(input.service ?? "").trim();
     const limit = typeof input.limit === "number" ? input.limit : 12;
     switch (tool) {
@@ -42,7 +43,9 @@ export class LiveTelemetryAdapter implements TelemetryAdapter {
         return readLokiLogs({ ...this.config, loki }, { service, at, signal, limit, onFailure, onWarning, query: typeof input.query === "string" ? input.query : undefined })
           .catch(error => { onFailure?.("logs", error); throw error; });
       case "get_deploy_history":
-        throw new Error("No deploy history source is connected");
+        if (!prometheus || !deploys) throw new Error("No deploy history source is connected");
+        return readPrometheusDeploys({ ...this.config, prometheus }, { service, at, signal, onWarning })
+          .catch(error => { onFailure?.("deploys", error); throw error; });
       case "search_runbooks": {
         if (!this.opts.allowInternalKb) throw new Error("Private knowledge retrieval is unavailable for this caller");
         const { chunks } = await retrieveContext(String(input.query ?? ""), { limit, abortSignal: signal });
