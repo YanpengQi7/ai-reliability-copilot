@@ -3,10 +3,15 @@
 ## Unreleased
 
 - New: an optional `deploys` query in the telemetry config shows new versions and rollbacks of a service, from a version metric in Prometheus. `sre investigate` and `sre check` read it, and `sre mcp` offers it as `get_deploy_history`. Without the query, nothing changes. [How to set it up](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/self-hosting.md#deploy-history).
+
+## 0.4.1
+
 - Fixed: data that Prometheus, Thanos, Mimir or Loki marks with a warning looked complete, for example when a Thanos store does not answer. `sre check`, `sre investigate` and the MCP tools now say that data can be incomplete, also when nothing was found. `sre check` and `sre investigate` print the warning itself on standard error; it does not go to the model. A warning does not change the exit code. Info annotations such as `metric might not be a counter` are not shown.
 - Fixed: our own limits were not always visible. The output now says how many log patterns are left out, and how many series of a metric are left out when it is only summarized.
 - Fixed: on a busy service, a failed search for older errors in Loki was hidden. It is now shown, and `sre check` ends with exit code 2 as for any failed query.
 - Fixed: a very long error text from Prometheus or Loki could keep the command busy for more than a minute, far past its time limit. Only the start of the text is read now.
+- Fixed: a very long log line of dotted or dashed text, such as a stack trace on one line, slowed `sre check`, `sre investigate` and the MCP tools down for seconds. What is redacted has not changed.
+- `sre --help` and the README start from the problem that you have, and `sre vllm` comes first. `sre analyze --help` now shows only the options of `analyze`, and its exit codes.
 
 ## 0.4.0
 

@@ -107,6 +107,8 @@ npm ci && npm run build:cli
 (cd cli && npm link)           # puts `sre` on your PATH; or run `node cli/bin/sre.mjs` instead
 ```
 
+**Check a vLLM server.** `sre vllm http://localhost:8000` is the [check from the top of this page](#run-vllm-check-it-now). It needs no key and no settings.
+
 **Investigate live telemetry.** This runs the same agent on your computer, without the web app or Supabase. It uses the settings from [Connect live telemetry](#connect-live-telemetry) and your model key:
 
 ```bash

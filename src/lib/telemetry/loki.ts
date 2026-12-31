@@ -27,7 +27,8 @@ function isoNanos(ns: bigint): string {
 
 /** Lines differing only in IDs, numbers or timestamps share one pattern. */
 function pattern(line: string): string {
-  return line.toLowerCase().replace(/\b(?=[0-9a-f-]*\d)[0-9a-f-]{8,}\b/g, "#").replace(/\d+/g, "#");
+  // The second branch skips text such as a-b-a-b at once, instead of trying again from every dash.
+  return line.toLowerCase().replace(/\b(?:((?=[0-9a-f-]*\d)[0-9a-f-]{8,}\b)|[0-9a-f-]+)/g, (text, id) => (id ? "#" : text)).replace(/\d+/g, "#");
 }
 const SEVERE_WORDS = "\\b(fatal|panic|critical|error|exception|oomkilled)\\b";
 const SEVERE = new RegExp(SEVERE_WORDS, "i");

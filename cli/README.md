@@ -1,25 +1,45 @@
-# sre — terminal client for AI Reliability Copilot
+# sre: check a stuck vLLM server, or find out why a service fails
 
-| Command | What it does | Needs |
+**Is a vLLM server stuck?** You need Node.js 20.12 or later and the address of the server. No install, no key, no settings:
+
+```bash
+npx sre-copilot-cli vllm http://localhost:8000
+```
+
+```text
+NO PROBLEM FOUND  http://localhost:8000
+
+The engine answers. No requests are waiting.
+
+Seen
+  /health          200 after 0.008s
+  /health_generate 200 after 0.207s
+  /metrics         0 running, 0 waiting, 0 tokens made in 5s, KV cache 0% full
+```
+
+That is the start of the output for an idle vLLM 0.36.0 server that works. When the engine no longer answers, the first line says `ENGINE STUCK`, or `NOT READY` for a server that has made no tokens yet, although `/health` can still say 200. [All verdicts](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/vllm.md#check-a-server-now).
+
+Other problems, other commands:
+
+| Your question | Command | Needs |
 |---|---|---|
-| `sre investigate` | Diagnoses one service from your Prometheus and Loki, and prints the evidence | Prometheus or Loki, a model key |
-| `sre check` | Shows what they return for a service, to test your settings | Prometheus or Loki |
-| `sre vllm` | Checks whether the engine of a vLLM server still works | the address of the server |
-| `sre mcp` | Gives an MCP client such as Claude Code read-only access to the same metrics and logs | Prometheus or Loki |
-| `sre analyze` | Sends incident text to a copilot server and prints the analysis | nothing for the public demo |
+| Is a vLLM server stuck? | [`sre vllm http://localhost:8000`](#sre-vllm) | its address |
+| Why does my service fail? | [`sre investigate --service checkout`](#sre-investigate) | Prometheus or Loki, [a telemetry config](#settings-for-investigate-check-and-mcp), a model key |
+| Does my telemetry config work? | `sre check --service checkout` | the same, without a model key |
+| Can Claude Code read my metrics and logs? | [`sre mcp`](#sre-mcp) | the same, without a model key |
+| What does this alert mean? | [`sre analyze < alert.json`](#sre-analyze) | nothing for the public demo |
 
-All commands except `analyze` run on your computer. They need no web server and no database. `check` and `vllm` are new in 0.3.0; `sre --version` prints yours.
+The npm package is `sre-copilot-cli`, and its command is `sre`. The npm package named `sre` is a different project. This is the terminal part of [AI Reliability Copilot](https://github.com/YanpengQi7/ai-reliability-copilot), which also has a web app, with an MCP server of its own for saved incidents. You do not need either: all commands except `analyze` run on your computer, without a web server or database.
 
 ## Install
 
 **From npm**, with Node.js 20.12 or later.
 
 ```bash
-echo "checkout p99 latency is 8s since 14:02 UTC" | npx sre-copilot-cli analyze   # try it on the public demo
-npm install -g sre-copilot-cli   # or put `sre` on your PATH
+npm install -g sre-copilot-cli   # puts `sre` on your PATH
 ```
 
-The package is `sre-copilot-cli` and its command is `sre`. The npm package named `sre` is a different project.
+Without installing, write `npx sre-copilot-cli` instead of `sre`.
 
 **From a clone**, with Node.js 22 or later:
 
@@ -50,7 +70,7 @@ npm ci && npm run build:cli
    }
    ```
 
-   To let it see deploys, add a `deploys` query that returns one series for each version. [How to choose one](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/self-hosting.md#deploy-history). This is not in 0.4.0, which refuses a config with `deploys`.
+   To let it see deploys, add a `deploys` query that returns one series for each version. [How to choose one](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/self-hosting.md#deploy-history). Versions up to 0.4.1 refuse a config with `deploys`.
 
    There are longer examples for [OpenTelemetry HTTP metrics](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/telemetry.config.example.json) and [vLLM](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/vllm.md).
 
