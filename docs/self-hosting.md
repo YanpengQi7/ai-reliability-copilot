@@ -112,11 +112,14 @@ fits your metrics:
 | You have | Query |
 |---|---|
 | A build info metric in your app | `count by (version) (app_build_info{service="$service"})` |
-| kube-state-metrics | `count by (image) (kube_pod_container_info{namespace="shop",container="$service"})` |
+| kube-state-metrics | `count by (image_spec) (kube_pod_container_info{namespace="shop",container="$service"})` |
 | OpenTelemetry resource attributes | `count by (service_version) (target_info{job="$service"})` |
 
 For kube-state-metrics, the container must have the name of the service. If
-your Prometheus renames the label, use `exported_container`.
+your Prometheus renames the label, use `exported_container`. Do not use the
+`image` label: it can change while a pod starts, from `nginx:1.29` to
+`docker.io/library/nginx:1.29`, and scaling would then look like a deploy.
+`image_spec` needs kube-state-metrics 2.3 or later.
 
 Then run `npm run telemetry:check -- --service checkout`, or `sre check`. It
 shows the versions and the times between which each new one was first seen.
