@@ -71,6 +71,7 @@ describe("shared runtime evidence ingestion", () => {
     for (const system of systems) {
       expect(system).toContain("Order root_causes from the best to the weakest explanation");
       expect(system).toContain("If none does, rank the saturation itself first");
+      expect(system).toContain("The size must fit too");
       // A hint about one evaluation case would make its score meaningless.
       expect(system).not.toMatch(/\bcache|hit ratio|redis/i);
     }
