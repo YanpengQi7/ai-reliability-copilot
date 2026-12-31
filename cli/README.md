@@ -70,6 +70,8 @@ npm ci && npm run build:cli
    }
    ```
 
+   To let it see deploys, add a `deploys` query that returns one series for each version. [How to choose one](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/self-hosting.md#deploy-history). Versions up to 0.4.1 refuse a config with `deploys`.
+
    There are longer examples for [OpenTelemetry HTTP metrics](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/telemetry.config.example.json) and [vLLM](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/vllm.md).
 
 2. Set these variables, or put them in a file and pass `--env-file <file>`. The commands never load an env file on their own.
@@ -125,6 +127,7 @@ Then ask, for example: "Use sre-copilot to find out why checkout is slow." Your 
 | `list_sources` | The configured metrics, and whether logs are connected |
 | `get_metrics` | Current values of the configured metrics for one service, compared with an earlier baseline |
 | `get_logs` | Recent log lines for one service, grouped by similarity |
+| `get_deploy_history` | Which versions ran, and when a new one was first seen. Listed only when the config has a `deploys` query |
 | `investigate` | The same report as `sre investigate`. Listed only when the key for `ANALYSIS_MODEL` is set; it spends that model's tokens |
 
 ## sre vllm

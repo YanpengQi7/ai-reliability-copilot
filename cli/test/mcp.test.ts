@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTelemetryMcpServer } from "../src/mcp";
 import { loadTelemetry } from "../src/telemetry";
-import { FAKE_SECRET, startFakes, TELEMETRY_CONFIG, type Fakes } from "./fakes";
+import { DEPLOYS_CONFIG, FAKE_SECRET, startFakes, TELEMETRY_CONFIG, type Fakes } from "./fakes";
 
 let fakes: Fakes, dir: string;
 beforeAll(async () => {
@@ -57,6 +57,21 @@ describe("tool listing", () => {
     const { text } = await (await connect()).call("list_sources", {});
     expect(JSON.parse(text).metrics.names.map((metric: { name: string }) => metric.name)).toEqual(["error_ratio", "pool_in_use"]);
     expect(text).not.toMatch(/\$service|127\.0\.0\.1/);
+  });
+});
+
+describe("deploy history", () => {
+  it("is offered only when the config has a query for it", async () => {
+    const off = await connect();
+    expect(off.client.getInstructions()).not.toContain("get_deploy_history");
+    expect((await off.call("list_sources", {})).text).not.toContain("deploy");
+    writeFileSync(join(dir, "deploys.json"), JSON.stringify(DEPLOYS_CONFIG));
+    vi.stubEnv("TELEMETRY_CONFIG", join(dir, "deploys.json"));
+    const { client, call } = await connect();
+    expect(await names(client)).toContain("get_deploy_history");
+    expect(client.getInstructions()).toContain("get_deploy_history");
+    expect(JSON.parse((await call("list_sources", {})).text).deploy_history).toEqual({ connected: true, lookback_minutes: 1440 });
+    expect(await call("get_deploy_history", { service: "checkout" })).toMatchObject({ isError: false, text: expect.stringContaining("1 version change seen") });
   });
 });
 

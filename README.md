@@ -78,9 +78,9 @@ To investigate your own incidents, run `cp .env.local.example .env.local`, add a
 
 ## Connect live telemetry
 
-The samples and the public demo use built-in data. Deploy history has no live source yet.
+The samples and the public demo use built-in data. Your own incidents can use live data.
 
-Custom investigations can read Prometheus metrics and Loki logs:
+Custom investigations can read Prometheus metrics, Loki logs and, [if you add a query for it](./docs/self-hosting.md#deploy-history), the deploy history:
 
 1. Copy `telemetry.config.example.json` to `telemetry.config.json` and adapt the queries to your labels. The example uses OpenTelemetry HTTP metric names. Every query must select one service with an exact match such as `service_name="$service"`.
 2. In `.env.local`, set `TELEMETRY_CONFIG=telemetry.config.json` with `PROMETHEUS_URL`, `LOKI_URL`, or both.

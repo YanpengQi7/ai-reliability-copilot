@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { evidenceItem, formatEvidence, type EvidenceItem } from "../agent/evidence";
 import { EVIDENCE_BUDGET_CHARS } from "../agent/tools";
-import { forService, type TelemetryConfig, type TelemetrySource } from "./config";
+import { forService, scopeLabels, type TelemetryConfig, type TelemetrySource } from "./config";
 import { backendWarnings, getTelemetry, TelemetryReadError, type ReadFailureListener, type ReadWarningListener } from "./http";
 import { partialNotice } from "./partial";
 import { redactTelemetry } from "./redact";
@@ -61,7 +61,7 @@ export async function readPrometheusMetrics(config: TelemetryConfig & { promethe
     const query = forService(metric.query, opts.service);
     // The evidence already names its service. Repeating the scoping label in the
     // metric name made correct claims fail the exact measurement check.
-    const scope = new Set([...metric.query.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"\$service"/g)].map(m => m[1]));
+    const scope = scopeLabels(metric.query);
     const [current, baseline] = await Promise.allSettled([
       instant(config.prometheus, query, atMs, scope, opts.signal),
       instant(config.prometheus, query, baselineMs, scope, opts.signal),
