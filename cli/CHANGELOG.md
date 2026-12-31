@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Changed: `sre investigate` now asks the model to compare every changed signal before it blames a full pool, queue or CPU, and to list the most likely cause first. In a test with simulated faults, a small model then found more causes hidden behind a full pool, but more often blamed a small unrelated change when the full pool was the real cause. A large model did not change much. [Results](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/notes/reports/live-fault-eval.md#measured-before-and-after).
-- Fixed: a hit ratio or success rate that fell from near 100% was sorted last, or listed as steady, although misses or failures had grown many times. A fall of 5 points or more now also counts by what is missing to 100%.
+- Changed: `sre investigate` now asks the model to compare every changed signal before it blames a full pool, queue or CPU, and to list the most likely cause first. In a small test with simulated faults, a small model then more often ranked a cause hidden behind a full pool first, but also more often blamed a small unrelated change when the full pool was the real cause. A large model ranked causes about as well as before, and stopped answering `insufficient_evidence` for these faults, which it did in half of the runs before. The default model was not tested. [Results](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/notes/reports/live-fault-eval.md#measured-before-and-after).
+- Fixed: a hit ratio or success rate that fell from near 100% was sorted last, or listed as steady, although misses or failures had grown many times. For a metric with the unit `%`, a fall of 5 points or more now also counts by what is missing to 100%.
 - New: an optional `deploys` query in the telemetry config shows new versions and rollbacks of a service, from a version metric in Prometheus. `sre investigate` and `sre check` read it, and `sre mcp` offers it as `get_deploy_history`. Without the query, nothing changes. [How to set it up](https://github.com/YanpengQi7/ai-reliability-copilot/blob/main/docs/self-hosting.md#deploy-history).
 
 ## 0.4.1
