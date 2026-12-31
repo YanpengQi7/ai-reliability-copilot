@@ -29,7 +29,7 @@ No run marked a wrong cause as `supported`. That says little about calibration: 
 
 ## Follow-up, 2026-12-31: causes hidden behind a full pool
 
-**Measured on 2026-12-31: the change is a trade, not a clear gain.** It helps the weaker model find an origin hidden behind a full pool. It also makes that model blame small, unrelated changes when the full pool is the real origin. The stronger model did not need the change. The results are [below](#measured-before-and-after). The results above are from before the change and from another model, so do not compare them with these.
+**Measured on 2026-12-31: the change is a trade, not a clear gain.** It helps the weaker model rank an origin hidden behind a full pool first. It also makes that model blame small, unrelated changes when the full pool is the real origin. The stronger model did not need the change. The results are [below](#measured-before-and-after). The results above are from before the change and from another model, so do not compare them with these.
 
 What the reads show, printed with `--evidence` from real Prometheus and Loki servers, without a model:
 
@@ -66,8 +66,9 @@ The four cases where the full resource is the real origin, right answers of thre
 | Haiku 5.5 | Single call | 2 → 1 | 3 → 2 | 3 → 0 | 2 → 2 |
 
 - **Opus 5.6 had no room to improve.** It ranked every hidden origin first without the change. Its three misses in the single call are withheld answers with a wrong citation, not wrong rankings. Its one wrong ranking came after the change: in `stock` it blamed a hit ratio that fell from 94% to 90%.
-- **Haiku 5.5 now finds the hidden origins.** `billing`, `delivery` and `coupons` went from 6 of 18 to 18 of 18 over both versions.
-- **Haiku 5.5 now overcorrects.** On the three cases with a full pool as the origin it fell from 17 of 18 to 9 of 18. Two of these nine misses are withheld answers. The other seven rank a small change first: the cache in `stock`, slower queries in `returns`, more traffic in `loyalty`. Several of these answers say themselves that the change looks too small to fill the pool, and still rank it first.
+- **Haiku 5.5 now ranks the hidden origins first.** `billing`, `delivery` and `coupons` went from 6 of 18 to 18 of 18 over both versions.
+- **It already named them.** Haiku 5.5 had the right cause among its first three in 55 of 60 runs, before and after. For the hidden origins it was 35 of 36 both times. The change moves the order of the causes, not which causes are found. The old instructions did not say that the order matters.
+- **Haiku 5.5 now overcorrects.** On the three cases with a full pool as the origin it fell from 17 of 18 to 9 of 18. The fourth case, `geocode`, went from 2 of 6 to 4 of 6. Two of the nine misses are withheld answers. The other seven rank a small change first: the cache in `stock`, slower queries in `returns`, more traffic in `loyalty`. Several of these answers say themselves that the change looks too small to fill the pool, and still rank it first.
 - The instructions ask whether another signal explains more demand. They do not say that the size of the change must fit. This is the likely reason, and it is not tested. The prompt was not changed after these results.
 - No run marked a wrong cause as `supported`, and no healthy control got a supported cause. No trial failed or was cut off: all 288 finished. Eight fault trials were withheld, three before and five after.
 - Not planned, seen afterwards: Opus 5.6 called its fault diagnoses `insufficient_evidence` in 30 of 60 runs before the change and in none after. The healthy controls stayed at `insufficient_evidence`.
@@ -77,6 +78,9 @@ The plan was fixed before the first run: Opus 5.6 first, and Haiku 5.5 only if O
 Limits of this measurement:
 
 - There are ten fault cases. Repeats are not independent, so a difference of two or three runs in a total means little. The split shows more than the totals.
+- With each case counted once, no difference is clear of chance. An exact sign-flip test over the cases, Haiku 5.5 with the agent and the single call together, gives p = 0.25 for the hidden origins, 0.38 for the full resources and 0.68 for all ten.
+- The default model of the app and the CLI, `deepseek-flash`, was not run with the new instructions.
+- A rejected answer was withheld at once here. The app and the CLI let the model correct it once, so they can withhold fewer.
 - The Claude command sets no temperature and adds a short note with the date and system to each call. This was the same for both versions.
 - Opus 5.6 also assigned the labels, without seeing the case, model or version. Claude also read the first hypotheses of the Haiku runs for the cases that moved, and found no wrong label. No human has reviewed them.
 - One author wrote the change and the cases.

@@ -1,3 +1,4 @@
+import { Hash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dispatchTool } from "../agent/tools";
 import { TelemetryFileSchema, type TelemetryConfig } from "./config";
@@ -34,7 +35,7 @@ describe("deploy history from Prometheus", () => {
     const { step, texts } = await read();
     expect(step.status).toBe("ok");
     expect(texts).toEqual([
-      expect.stringMatching(/^1 version change seen from 2026-12-01T11:00:00Z to 2026-12-01T12:00:00Z\. Seen at 2026-12-01T12:00:00Z: version="v2"\. Checked every minute\. A configuration change/),
+      expect.stringMatching(/^1 new version was seen from 2026-12-01T11:00:00Z to 2026-12-01T12:00:00Z\. Seen at 2026-12-01T12:00:00Z: version="v2"\. Checked every minute\. A configuration change/),
       'First seen between 2026-12-01T11:38:00Z and 2026-12-01T11:39:00Z: version="v2". Seen just before: version="v1".',
     ]);
     expect(step.evidence![1]).toMatchObject({ kind: "deploy", service: "checkout", observed_at: "2026-12-01T11:39:00.000Z" });
@@ -52,8 +53,30 @@ describe("deploy history from Prometheus", () => {
   it("sees a rollback to a version that ran before", async () => {
     answer([{ metric: { version: "v1" }, values: [...ran({}, 60, 40).values, ...ran({}, 10, 0).values] }, ran({ version: "v2" }, 40, 11)]);
     const { texts } = await read();
-    expect(texts[0]).toContain("2 version changes");
-    expect(texts[1]).toContain('version="v1" was also seen earlier, until 2026-12-01T11:20:00Z: a rollback, or a gap in its samples.');
+    expect(texts[0]).toMatch(/^1 new version was seen .* An earlier version came back once: a rollback, or a gap in its samples\./);
+    expect(texts[1]).toBe('Seen again between 2026-12-01T11:49:00Z and 2026-12-01T11:50:00Z: version="v1", which was last seen at 2026-12-01T11:20:00Z. This is a rollback, or a gap in its samples. Seen just before: version="v2".');
+  });
+  it("does not count a new version that crashes again and again as many deploys, and still shows when it was first seen", async () => {
+    answer([ran({ version: "v1" }, 60, 0), { metric: { version: "v2" }, values: Array.from({ length: 14 }, (_, i) => ran({}, 58 - i * 4, 57 - i * 4).values).flat() }]);
+    const { step, texts } = await read();
+    expect(texts[0]).toMatch(/^1 new version was seen .* came back 13 times: .*Only \d of 14 changes are listed\./);
+    expect(texts.at(-1)).toBe('First seen between 2026-12-01T11:01:00Z and 2026-12-01T11:02:00Z: version="v2". Seen just before: version="v1".');
+    expect(step.observation.match(/First seen/g)).toHaveLength(1);
+  });
+  it("sees a new version although redaction hides its name", async () => {
+    answer([ran({ image: "shop/api-token:v1" }, 60, 31), ran({ image: "shop/api-token:v2" }, 30, 0)]);
+    const { step, texts } = await read();
+    expect(texts[0]).toMatch(/^1 new version was seen/);
+    expect(texts[1]).toContain('image="shop/api-token:[REDACTED]" (another version, number 2, with a redacted name). Seen just before: image="shop/api-token:[REDACTED]".');
+    expect(step.observation).not.toMatch(/token:v[12]/);
+  });
+  it("tries only as many changes as can fit, so that a version that flaps all day takes no time", async () => {
+    answer([ran({ version: "v1" }, 1440, 0), { metric: { version: "v2" }, values: ran({}, 1439, 0).values.filter((_, i) => i % 2) }]);
+    const digests = vi.spyOn(Hash.prototype, "digest");
+    const { texts } = await read({ ...config, deploys: { ...config.deploys!, lookback_minutes: 1_440 } });
+    expect(texts[0]).toContain("of 720 changes are listed");
+    expect(digests.mock.calls.length).toBeLessThan(2_000);
+    digests.mockRestore();
   });
   it("does not take missing samples of the same version for a deploy, but says that they are missing", async () => {
     answer([{ metric: { version: "v1" }, values: [...ran({}, 50, 40).values, ...ran({}, 20, 5).values] }]);
@@ -79,13 +102,13 @@ describe("deploy history from Prometheus", () => {
     answer(Array.from({ length: 30 }, (_, i) => ran({ version: `build-${i}-${"x".repeat(40)}` }, 60 - i * 2, 60 - i * 2 - 1)));
     const { step, texts } = await read();
     expect(step.reason).toBeUndefined();
-    expect(texts[0]).toMatch(new RegExp(`^29 version changes seen .*only the newest ${texts.length - 1} are listed`));
+    expect(texts[0]).toMatch(new RegExp(`^29 new versions were seen .*Only ${texts.length - 1} of 29 changes are listed`));
     expect(texts[1]).toContain("build-29-");
   });
   it("keeps long version names apart, and removes credentials from labels", async () => {
     const long = "registry/".repeat(40);
     answer([ran({ image: `${long}:1` }, 60, 31), ran({ image: `${long}:2` }, 30, 0)]);
-    expect((await read()).texts[0]).toContain("1 version change ");
+    expect((await read()).texts[0]).toContain("1 new version was ");
     answer([ran({ version: "v1", api_token: "hunter2secret" }, 60, 0)]);
     expect(JSON.stringify(await read())).not.toContain("hunter2secret");
   });
