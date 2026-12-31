@@ -11,7 +11,7 @@ import { classifyProviderFailure } from "@/lib/providerError";
 import { INPUT_LIMITS } from "@/lib/requestSafety";
 import { forService, loadTelemetryConfig, TelemetryConfigError, type TelemetryConfig } from "@/lib/telemetry/config";
 import { LiveTelemetryAdapter } from "@/lib/telemetry/liveAdapter";
-import type { ReadFailureListener } from "@/lib/telemetry/http";
+import type { ReadFailureListener, ReadWarningListener } from "@/lib/telemetry/http";
 import { redactTelemetry } from "@/lib/telemetry/redact";
 
 const INVESTIGATION_TIMEOUT_MS = 240_000;
@@ -61,13 +61,16 @@ export function evidenceTime(at: string | undefined): string {
   return time.toISOString();
 }
 
-function liveAdapter(telemetry: TelemetryConfig, at: string, onFailure?: ReadFailureListener) {
-  return new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false, onFailure });
+/** What the operator should see, but not the model: the texts come from the backends. */
+export type ReadListeners = { onFailure?: ReadFailureListener; onWarning?: ReadWarningListener };
+
+function liveAdapter(telemetry: TelemetryConfig, at: string, { onFailure, onWarning }: ReadListeners = {}) {
+  return new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false, onFailure, onWarning });
 }
 
 /** One read through the same gate, limits and redaction as the agent's own reads. */
-export function readTelemetry(telemetry: TelemetryConfig, tool: "get_metrics" | "get_logs", input: { service: string } & Record<string, unknown>, at: string, abortSignal?: AbortSignal, onFailure?: ReadFailureListener): Promise<TraceStep> {
-  return dispatchTool(1, tool, input, { ctx: { raw_context: "" }, callCounts: {}, adapter: liveAdapter(telemetry, at, onFailure), allowInternalKb: false, evidenceAt: at, abortSignal });
+export function readTelemetry(telemetry: TelemetryConfig, tool: "get_metrics" | "get_logs", input: { service: string } & Record<string, unknown>, at: string, abortSignal?: AbortSignal, listeners?: ReadListeners): Promise<TraceStep> {
+  return dispatchTool(1, tool, input, { ctx: { raw_context: "" }, callCounts: {}, adapter: liveAdapter(telemetry, at, listeners), allowInternalKb: false, evidenceAt: at, abortSignal });
 }
 
 export type InvestigationRequest = {
@@ -79,7 +82,7 @@ export type InvestigationRequest = {
   model?: string;
   signal?: AbortSignal;
   onRead?: (step: TraceStep) => void;
-  onFailure?: ReadFailureListener;
+  listeners?: ReadListeners;
 };
 
 export async function investigateService(telemetry: TelemetryConfig, request: InvestigationRequest): Promise<InvestigationResult> {
@@ -92,7 +95,7 @@ export async function investigateService(telemetry: TelemetryConfig, request: In
     return await investigate({
       input: { service, symptoms: redactTelemetry(symptoms), raw_context: redactTelemetry(context) },
       alertAt: at,
-      adapter: liveAdapter(telemetry, at, request.onFailure),
+      adapter: liveAdapter(telemetry, at, request.listeners),
       allowInternalKb: false,
       language: request.language,
       model: request.model,

@@ -6,8 +6,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { analysisModelSpec } from "@/lib/ai";
 import type { TraceStep } from "@/lib/agent/types";
 import { safeErrorDetail } from "@/lib/observability";
+import { foundData } from "@/lib/telemetry/partial";
 import { buildTelemetryMcpServer } from "./mcp";
-import { describeFailures, describeRead, formatReport, printable, type ReadFailure } from "./report";
+import { describeRead, formatReport, printable, readNotes } from "./report";
 import { checkService, evidenceTime, investigateService, loadTelemetry, modelProblem, readTelemetry, RunError, UsageError } from "./telemetry";
 
 const EXIT = { ok: 0, usage: 1, failed: 2, timeout: 3, noDiagnosis: 4 };
@@ -65,7 +66,8 @@ Environment:
 ${SOURCES_HELP}
 
 Exit codes:
-  0  every query worked, and every source returned something
+  0  every query worked, and every source returned something; a source can
+     still warn that its answer is incomplete, which is shown as a warning
   1  wrong arguments or missing settings
   2  a query failed or a source could not be read; the reason is shown
   4  a source returned nothing for this service
@@ -129,16 +131,18 @@ async function investigate(args: string[]): Promise<number> {
   const context = await readContext(options.context);
 
   console.error(`investigating ${service} at ${at} with ${model}`);
-  const failures: ReadFailure[] = [];
+  const notes = readNotes();
   const onRead = (step: TraceStep) => {
     console.error(`  ${describeRead(step)}`);
-    for (const line of describeFailures(failures.splice(0))) console.error(`    could not read ${line}`);
+    const { failures, warnings } = notes.take();
+    for (const line of failures) console.error(`    could not read ${line}`);
+    for (const line of warnings) console.error(`    warning for ${line}`);
   };
-  const result = await investigateService(telemetry, { service, symptoms: options.symptoms, context, at, language, model, onRead, onFailure: (query, error) => failures.push({ query, error }) });
+  const result = await investigateService(telemetry, { service, symptoms: options.symptoms, context, at, language, model, onRead, listeners: notes.listeners });
   process.stdout.write(options.json ? `${JSON.stringify(result, null, 2)}\n` : formatReport(result, at));
-  if (!result.trace.some(step => step.status === "ok")) {
+  if (!result.trace.some(step => foundData(step.evidence))) {
     const alertOnly = "This result rests on the alert text alone.";
-    if (!result.trace.some(step => step.status === "empty")) throw new RunError(`No metrics or logs could be read. ${alertOnly}`);
+    if (!result.trace.some(step => step.status === "empty" || step.status === "ok")) throw new RunError(`No metrics or logs could be read. ${alertOnly}`);
     console.error(`note: no metrics or logs were found for ${service}. ${alertOnly} Check the service name and the telemetry config.`);
   }
   return result.validation === "withheld" || result.diagnosis.conclusion_status === "insufficient_evidence" ? EXIT.noDiagnosis : EXIT.ok;
@@ -149,16 +153,18 @@ async function check(args: string[]): Promise<number> {
   if (options.help) { process.stdout.write(HELP.check); return EXIT.ok; }
   const service = checkService(options.service), at = evidenceTime(options.at);
   readEnvFile(options["env-file"]);
-  const telemetry = loadTelemetry(options.config), statuses: string[] = [], failures: ReadFailure[] = [];
+  const telemetry = loadTelemetry(options.config), statuses: string[] = [], notes = readNotes();
   const read = async (tool: "get_metrics" | "get_logs", input: Record<string, unknown>) => {
-    const step = await readTelemetry(telemetry, tool, { ...input, service }, at, undefined, (query, error) => failures.push({ query, error }));
-    statuses.push(step.status);
+    const step = await readTelemetry(telemetry, tool, { ...input, service }, at, undefined, notes.listeners);
+    statuses.push(step.status === "ok" && !foundData(step.evidence) ? "empty" : step.status);
     process.stdout.write(printable([describeRead(step), ...(step.evidence ?? []).map(item => `  - ${item.text}`), ""].join("\n")));
     if (step.reason === "observation_budget") console.error("note: some records did not fit, so the model would not see them. Use fewer metrics or series.");
   };
   if (telemetry.prometheus) await read("get_metrics", { filter: options.query });
   if (telemetry.loki) await read("get_logs", { query: options.query });
-  for (const line of describeFailures(failures)) console.error(`error: ${line}`);
+  const { failures, warnings } = notes.take();
+  for (const line of failures) console.error(`error: ${line}`);
+  for (const line of warnings) console.error(`warning: ${line}`);
   if (failures.length || statuses.some(status => status !== "ok" && status !== "empty")) return EXIT.failed;
   if (!statuses.includes("empty")) return EXIT.ok;
   console.error(`note: a source has nothing for "${service}" at this time. Check the service name, and the label that your queries match it with.`);

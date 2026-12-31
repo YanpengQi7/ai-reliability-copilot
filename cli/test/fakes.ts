@@ -40,7 +40,7 @@ export async function startFakes(ports: { prometheus?: number; loki?: number; mo
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   };
   const metricQueries: string[] = [], logQueries: string[] = [], modelRequests: ModelRequest[] = [];
-  const state = { modelStatus: 200, answer: fakeAnswer, brokenQuery: "" };
+  const state = { modelStatus: 200, answer: fakeAnswer, brokenQuery: "", warning: "" };
   const json = (res: Parameters<RequestListener>[1], body: unknown, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
 
   const prometheus = await serve((req, res) => {
@@ -48,7 +48,7 @@ export async function startFakes(ports: { prometheus?: number; loki?: number; mo
     metricQueries.push(query);
     if (state.brokenQuery && query.startsWith(state.brokenQuery)) return json(res, { status: "error", errorType: "bad_data", error: 'invalid parameter "query": 1:9: parse error: unclosed left parenthesis' }, 400);
     const current = time > Date.now() / 1000 - 600, value = query.startsWith("errors") ? (current ? "24" : "0.2") : (current ? "100" : "30");
-    json(res, { status: "success", data: { resultType: "vector", result: query.includes('"checkout"') ? [{ metric: { service: "checkout" }, value: [time, value] }] : [] } });
+    json(res, { status: "success", ...(state.warning ? { warnings: [state.warning] } : {}), data: { resultType: "vector", result: query.includes('"checkout"') ? [{ metric: { service: "checkout" }, value: [time, value] }] : [] } });
   }, ports.prometheus);
   const loki = await serve((req, res) => {
     const url = new URL(req.url!, "http://fake"), query = url.searchParams.get("query")!;
@@ -71,7 +71,7 @@ export async function startFakes(ports: { prometheus?: number; loki?: number; mo
   return {
     metricQueries, logQueries, modelRequests, state,
     env: { PROMETHEUS_URL: prometheus, LOKI_URL: loki, ANALYSIS_MODEL: "ollama:fake", OLLAMA_BASE_URL: `${model}/v1` },
-    reset() { metricQueries.length = logQueries.length = modelRequests.length = 0; state.modelStatus = 200; state.answer = fakeAnswer; state.brokenQuery = ""; },
+    reset() { metricQueries.length = logQueries.length = modelRequests.length = 0; state.modelStatus = 200; state.answer = fakeAnswer; state.brokenQuery = state.warning = ""; },
     async close() { await Promise.all(servers.map(server => new Promise(done => { server.close(done); server.closeAllConnections(); }))); },
   };
 }

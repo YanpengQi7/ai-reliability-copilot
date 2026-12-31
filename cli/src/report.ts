@@ -16,16 +16,31 @@ export function describeRead(step: TraceStep): string {
   return printable(`${step.tool}${asked ? ` (${asked})` : ""}: ${outcome}`);
 }
 
-export type ReadFailure = { query: string; error: unknown };
+const MAX_WARNINGS = 5;
 
-/** One line for each reason, with the queries it stopped. */
-export function describeFailures(failures: ReadFailure[]): string[] {
+/** Collects what the backends said about the reads, for the operator. */
+export function readNotes() {
+  const failures: [reason: string, query: string][] = [], warnings: typeof failures = [];
+  return {
+    listeners: {
+      onFailure: (query: string, error: unknown) => {
+        const detail = error instanceof TelemetryReadError ? error.detail : undefined;
+        failures.push([`${safeErrorDetail(error)}${detail ? `: ${detail}` : ""}`, query]);
+      },
+      onWarning: (query: string, texts: string[]) => { for (const text of texts) warnings.push([text, query]); },
+    },
+    /** Returns and forgets what was collected so far. */
+    take() {
+      const seen = byReason(warnings.splice(0)), more = seen.length - MAX_WARNINGS;
+      return { failures: byReason(failures.splice(0)), warnings: more > 0 ? [...seen.slice(0, MAX_WARNINGS), `${more} more`] : seen };
+    },
+  };
+}
+
+/** One line for each reason, with the queries it is about. */
+function byReason(notes: [reason: string, query: string][]): string[] {
   const queries = new Map<string, string[]>();
-  for (const { query, error } of failures) {
-    const detail = error instanceof TelemetryReadError ? error.detail : undefined;
-    const reason = `${safeErrorDetail(error)}${detail ? `: ${detail}` : ""}`;
-    queries.set(reason, [...queries.get(reason) ?? [], query]);
-  }
+  for (const [reason, query] of notes) queries.set(reason, [...queries.get(reason) ?? [], query]);
   return [...queries].map(([reason, names]) => printable(`${names.join(", ")}: ${reason}`));
 }
 

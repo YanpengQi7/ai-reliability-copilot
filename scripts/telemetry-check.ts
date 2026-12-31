@@ -27,7 +27,8 @@ async function main() {
     const detail = error instanceof TelemetryReadError && error.detail ? `: ${error.detail}` : "";
     console.error(`error: ${query}: ${error instanceof Error ? error.message : error}${detail}`);
   };
-  const context: DispatchContext = { ctx: { raw_context: "" }, callCounts: {}, evidenceAt: at, adapter: new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false, onFailure }) };
+  const onWarning = (query: string, warnings: string[]) => { for (const text of warnings) console.error(`warning: ${query}: ${text}`); };
+  const context: DispatchContext = { ctx: { raw_context: "" }, callCounts: {}, evidenceAt: at, adapter: new LiveTelemetryAdapter(telemetry, { at, allowInternalKb: false, onFailure, onWarning }) };
   const reads: [string, Record<string, unknown>][] = [];
   if (telemetry.prometheus) reads.push(["get_metrics", { service, filter: query }]);
   if (telemetry.loki) reads.push(["get_logs", { service, query }]);

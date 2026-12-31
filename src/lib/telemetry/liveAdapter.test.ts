@@ -6,6 +6,7 @@ import { dispatchTool, type DispatchContext } from "../agent/tools";
 import { loadTelemetryConfig, TelemetryFileSchema, type TelemetryConfig } from "./config";
 import type { TelemetryReadError } from "./http";
 import { LiveTelemetryAdapter } from "./liveAdapter";
+import { foundData } from "./partial";
 import { redactTelemetry } from "./redact";
 
 vi.mock("../kb", () => ({ retrieveContext: vi.fn(async () => ({ mode: "none", chunks: [] })) }));
@@ -183,6 +184,65 @@ describe("busy and varied logs", () => {
     const step = await run("get_logs", { service: "checkout" });
     expect(step.reason).toBeUndefined();
     for (const name of names) expect(step.observation).toContain(`component ${name}`);
+  });
+});
+
+describe("incomplete answers", () => {
+  // Seen from Thanos 0.39.2 with one of two stores stopped, shortened.
+  const STORE_DOWN = "fetch series for {cluster=\"c2\"}: rpc error: code = Unavailable, sent with secret-token";
+  const INFO = 'PromQL info: metric might not be a counter, name does not end in _total/_sum/_count/_bucket: "queue"';
+  const withNotes = async (answer: Response, notes: object) => Response.json({ ...(await answer.json()), ...notes });
+  const read = async (tool: string, cfg = config) => {
+    const warnings: [string, string[]][] = [], failures: string[] = [];
+    const adapter = new LiveTelemetryAdapter(cfg, { at, allowInternalKb: false, onWarning: (query, texts) => warnings.push([query, texts]), onFailure: query => failures.push(query) });
+    const step = await dispatchTool(1, tool, { service: "checkout" }, { ctx: { raw_context: "" }, callCounts: {}, evidenceAt: at, adapter });
+    return { step, warnings, failures };
+  };
+
+  it("says that metrics can be incomplete, and shows the backend's words only to the operator", async () => {
+    fetchMock.mockImplementation(async url => withNotes(vector([{}, "2"]), url.includes("p99") ? { warnings: [STORE_DOWN] } : {}));
+    const { step, warnings } = await read("get_metrics");
+    expect(step.evidence).toHaveLength(3);
+    expect(step.evidence![0]).toMatchObject({ kind: "metric", service: "checkout", text: "Prometheus answered with a warning for latency_p99. Current or earlier values can be incomplete or wrong, and series can be missing." });
+    expect(JSON.stringify(step)).not.toContain("rpc error");
+    expect(warnings).toEqual([["latency_p99", [expect.stringMatching(/rpc error.*sent with \[REDACTED\]$/)]]]);
+  });
+  it("does not call a warned answer without samples or lines an empty read", async () => {
+    fetchMock.mockImplementation(async () => withNotes(vector(), { warnings: [STORE_DOWN] }));
+    const metrics = (await read("get_metrics")).step;
+    expect(metrics.observation).toContain("samples can be missing");
+    expect(foundData(metrics.evidence)).toBe(false);
+    fetchMock.mockImplementation(async () => withNotes(streams(), { warnings: ["returning partial results"] }));
+    const logs = await read("get_logs");
+    expect(logs.step.evidence!.map(e => e.text)).toEqual(["No log lines matched, but Loki answered with a warning, so log lines can be missing."]);
+    expect(logs.warnings).toEqual([["logs", ["returning partial results"]]]);
+  });
+  it("ignores info annotations, also where Thanos and older Prometheus versions put them", async () => {
+    fetchMock.mockImplementation(async () => vector([{}, "2"]));
+    const plain = (await read("get_metrics")).step.observation;
+    for (const notes of [{ infos: [INFO] }, { warnings: [INFO] }, { warnings: [] }, { warnings: null }]) {
+      fetchMock.mockImplementation(async () => withNotes(vector([{}, "2"]), notes));
+      expect(await read("get_metrics")).toMatchObject({ step: { observation: plain }, warnings: [] });
+    }
+  });
+  it("keeps the number of hidden series when a metric is only summarized", async () => {
+    const pods = Array.from({ length: 9 }, (_, i): [Record<string, string>, string] => [{ pod: `p${i}` }, "4"]);
+    fetchMock.mockImplementation(async () => vector(...pods));
+    expect((await read("get_metrics")).step.observation.match(/Showing 5 of 9 series/g)).toHaveLength(2);
+  });
+  it("says how many log patterns are not shown", async () => {
+    const lines = Array.from({ length: 20 }, (_, i): [string, string] => [String(atNs - BigInt(i)), `job ${String.fromCharCode(97 + i)}x done`]);
+    fetchMock.mockImplementation(async () => streams(...lines));
+    expect((await read("get_logs")).step.evidence!.at(-1)!.text).toContain("[12 of 20 log patterns shown]");
+    fetchMock.mockImplementation(async () => streams(...lines.slice(0, 12)));
+    expect((await read("get_logs")).step.observation).not.toContain("patterns shown");
+  });
+  it("reports a failed search for older errors", async () => {
+    const newest = Array.from({ length: 500 }, (_, i): [string, string] => [String(atNs - BigInt(i)), `INFO request ${i} done`]);
+    fetchMock.mockImplementation(async url => new URL(url).searchParams.get("query")!.includes("fatal") ? new Response("", { status: 500 }) : streams(...newest));
+    const { step, failures } = await read("get_logs");
+    expect(step.observation).toContain("the search for older errors failed");
+    expect(failures).toEqual(["logs (older errors)"]);
   });
 });
 

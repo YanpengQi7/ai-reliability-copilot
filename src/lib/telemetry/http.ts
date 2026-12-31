@@ -40,11 +40,31 @@ export class TelemetryReadError extends Error {
 /** Called once for each configured query that could not be read. */
 export type ReadFailureListener = (query: string, error: unknown) => void;
 
+/** Called when a backend answered a query but warned about the answer. The texts are for the operator only, like TelemetryReadError.detail. */
+export type ReadWarningListener = (query: string, warnings: string[]) => void;
+
+/**
+ * Warnings of a successful answer: the data can be incomplete or wrong, for example because a Thanos store did not answer.
+ * Info annotations are routine hints such as "metric might not be a counter", so they do not count. Prometheus has
+ * had a separate list for them since 2.55; Thanos and older versions put them among the warnings.
+ */
+export function backendWarnings(body: unknown, source: TelemetrySource): string[] {
+  const list = (body as { warnings?: unknown } | null)?.warnings;
+  if (!Array.isArray(list)) return [];
+  return list.filter(w => typeof w !== "string" || !w.startsWith("PromQL info:"))
+    .map(w => (typeof w === "string" && operatorText(w, source)) || "warning without a text");
+}
+
 /** Prometheus explains an error in JSON, Loki in plain text. A web page explains nothing. */
 function backendReason(body: string, source: TelemetrySource): string | undefined {
   let reason = body.trim();
   try { const { error } = JSON.parse(reason) as { error?: unknown }; if (typeof error === "string") reason = error; } catch { /* plain text */ }
   if (!reason || reason.startsWith("<")) return undefined;
+  return operatorText(reason, source);
+}
+
+function operatorText(text: string, source: TelemetrySource): string {
+  let reason = text;
   if (source.authorization) reason = reason.replaceAll(source.authorization.split(/\s+/).at(-1)!, "[REDACTED]");
   reason = redactTelemetry(reason).replace(/\s+/g, " ");
   return reason.length > MAX_DETAIL_CHARS ? `${reason.slice(0, MAX_DETAIL_CHARS)}…` : reason;
