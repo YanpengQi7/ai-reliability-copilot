@@ -107,6 +107,14 @@ describe("live Prometheus reads", () => {
     await expect(adapter.read("get_logs", { service: "checkout" })).rejects.toThrow(/^Loki could not be reached$/);
     expect(failures).toEqual([["error_ratio", "parse error: unclosed left parenthesis, sent with [REDACTED]"], ["logs", "no org id"], ["logs", undefined], ["logs", "ENOTFOUND"]]);
   });
+  it("does not get stuck on a very long error text", async () => {
+    const details: (string | undefined)[] = [], started = Date.now();
+    const adapter = new LiveTelemetryAdapter(config, { at, allowInternalKb: false, onFailure: (_query, error) => details.push((error as TelemetryReadError).detail) });
+    fetchMock.mockImplementation(async () => new Response(`upstream failed: ${"a.".repeat(50_000)}`, { status: 500 }));
+    await expect(adapter.read("get_logs", { service: "checkout" })).rejects.toThrow("HTTP 500");
+    expect(details).toEqual([expect.stringMatching(/^upstream failed: .{283}…$/)]);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
   it.each(['x"} or up{a="', "a b", ".*", "$service"])("refuses unsafe service name %s before any request", async service => {
     expect((await run("get_metrics", { service })).status).toBe("error");
     expect(fetchMock).not.toHaveBeenCalled();
