@@ -34,7 +34,7 @@
     "@ai-sdk/openai": "^3.0.77",
     "@ai-sdk/react": "^3.0.216",
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "@supabase/supabase-js": "^2.120.1",
+    "@supabase/supabase-js": "^2.121.0",
     "ai": "^6.0.214",
     "next": "^16.5.3",
     "openai": "^6.39.0",
