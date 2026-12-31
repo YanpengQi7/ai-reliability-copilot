@@ -29,7 +29,7 @@ No run marked a wrong cause as `supported`. That says little about calibration: 
 
 ## Follow-up, 2026-12-31: causes hidden behind a full pool
 
-**Measured on 2026-12-31: the change is a trade, not a clear gain.** It helps the weaker model rank an origin hidden behind a full pool first. It also makes that model blame small, unrelated changes when the full pool is the real origin. The stronger model did not need the change. The results are [below](#measured-before-and-after). The results above are from before the change and from another model, so do not compare them with these.
+**Measured on 2026-12-31: the change is a trade, not a clear gain.** A [second change](#second-change-2026-12-31-the-size-must-fit-too) on the same day fixes most of the loss. It helps the weaker model rank an origin hidden behind a full pool first. It also makes that model blame small, unrelated changes when the full pool is the real origin. The stronger model did not need the change. The results are [below](#measured-before-and-after). The results above are from before the change and from another model, so do not compare them with these.
 
 What the reads show, printed with `--evidence` from real Prometheus and Loki servers, without a model:
 
@@ -69,7 +69,7 @@ The four cases where the full resource is the real origin, right answers of thre
 - **Haiku 5.5 now ranks the hidden origins first.** `billing`, `delivery` and `coupons` went from 6 of 18 to 18 of 18 over both versions.
 - **It already named them.** Haiku 5.5 had the right cause among its first three in 55 of 60 runs, before and after. For the hidden origins it was 35 of 36 both times. The change moves the order of the causes, not which causes are found. The old instructions did not say that the order matters.
 - **Haiku 5.5 now overcorrects.** On the three cases with a full pool as the origin it fell from 17 of 18 to 9 of 18. The fourth case, `geocode`, went from 2 of 6 to 4 of 6. Two of the nine misses are withheld answers. The other seven rank a small change first: the cache in `stock`, slower queries in `returns`, more traffic in `loyalty`. Several of these answers say themselves that the change looks too small to fill the pool, and still rank it first.
-- The instructions ask whether another signal explains more demand. They do not say that the size of the change must fit. This is the likely reason, and it is not tested. The prompt was not changed after these results.
+- The instructions ask whether another signal explains more demand. They do not say that the size of the change must fit. This was the likely reason. A [second change](#second-change-2026-12-31-the-size-must-fit-too) adds this and was tested on new cases.
 - No run marked a wrong cause as `supported`, and no healthy control got a supported cause. No trial failed or was cut off: all 288 finished. Eight fault trials were withheld, three before and five after.
 - Not planned, seen afterwards: Opus 5.6 called its fault diagnoses `insufficient_evidence` in 30 of 60 runs before the change and in none after. The healthy controls stayed at `insufficient_evidence`.
 
@@ -97,6 +97,38 @@ cp scripts/run-evals-live.ts scripts/claude-cli.ts ../ranking-before/scripts/
 cd ../ranking-before && npm ci
 npm run evals:live -- --id=ranking-before --set=holdout2 --arms=agentic,full --repeats=3 --model=claude-haiku-5-5 $BACKENDS
 ```
+
+## Second change, 2026-12-31: the size must fit too
+
+**This fixes most of the overcorrection above.** The instructions now ask how many times the demand or the time of use grew, and how many times the use of the resource grew. A change that is too small to fill the resource goes after the full resource, as a contributor.
+
+`holdout3` has 14 new faults and two healthy controls. In six faults another signal moved enough to fill the resource. In eight the resource is the origin and another signal moved a little. The cases and the rule for keeping the change were committed (`70336d7`) before the new instructions (`4e0c972`), and the wording was not changed after that commit. It was tried once on the seen `holdout2` cases.
+
+The number is how often the injected fault was ranked first, three repeats, withheld answers count as misses:
+
+| Model | Instructions | Origin elsewhere | Resource is the origin | All faults | Withheld |
+|---|---|---:|---:|---:|---:|
+| Haiku 5.5 | No ranking (`e9161b1`) | 18/36 | 41/48 | 59/84 | 0 |
+| Haiku 5.5 | First change (`1ceac7e`) | 36/36 | 28/48 | 64/84 | 2 |
+| Haiku 5.5 | **With size** (`4e0c972`) | 34/36 | **43/48** | **77/84** | 7 |
+| Opus 5.6 | First change (`1ceac7e`) | 36/36 | 42/48 | 78/84 | 0 |
+| Opus 5.6 | **With size** (`4e0c972`) | 36/36 | **48/48** | **84/84** | 0 |
+
+- **The rule was met.** It asked for more right answers from Haiku 5.5 where the resource is the origin, at most 2 of 36 lost elsewhere, and at most 2 lost by Opus 5.6. Haiku 5.5 lost exactly 2, so this was at the limit.
+- **No wrong cause was ranked first with the new instructions**, by either model. With the first change it was 18 times for Haiku 5.5 and 6 times for Opus 5.6.
+- **`seats` misled both models before.** A hit ratio that fell from 94% to 89% was blamed for a full pool in all 12 runs. Now it is 0 of 12.
+- **The cost: Haiku 5.5 withheld more answers, 7 instead of 2.** All its remaining misses are withheld answers. Six of the seven were rejected for a calculation in a claim. The new instructions ask for a comparison of sizes, so this is a likely side effect. It is not tested. The app and the CLI let the model correct a rejected answer once; this test did not.
+- No run marked a wrong cause as `supported`, and no healthy control got a supported cause. All 480 trials finished.
+
+Limits:
+
+- With each case counted once, the gain is not clear of chance. An exact sign-flip test over the cases, Haiku 5.5 with the agent and the single call together, gives p = 0.06 where the resource is the origin and p = 0.11 for all 14. For Opus 5.6 the whole gain is one case, `seats`.
+- `deepseek-flash`, the default model of the app and the CLI, was not run.
+- The same author wrote the change and the cases, and knew the change when writing them. Real incidents are less clean: there the size of an effect often does not follow the size of its cause.
+- Opus 5.6 assigned the labels. Claude also read the first hypotheses of the misses and of the right answers for the full resources. One label for the first change (`audit`, "other") could also count as right. No human has reviewed them.
+- `holdout3` is now seen. Write new cases before the next change.
+
+All trials: [`evals/public/live-faults-size.json`](../../evals/public/live-faults-size.json). To repeat it, use the commands above with `--set=holdout3`, on `1ceac7e` and `4e0c972`. The older commits need `scripts/run-evals-live.ts` and `scripts/claude-cli.ts` from `4e0c972`.
 
 ## Method
 
