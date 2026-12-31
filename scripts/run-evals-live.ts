@@ -1,7 +1,7 @@
 // Diagnose simulated faults through real Prometheus and Loki servers.
 //
 //   npm run evals:live -- --prometheus=<bin> --promtool=<bin> --loki=<bin> \
-//     --id=<run> [--set=dev|holdout|holdout2] [--repeats=1] [--arms=agentic,full,alert]
+//     --id=<run> [--set=dev|holdout|holdout2|holdout3] [--repeats=1] [--arms=agentic,full,alert]
 //     [--parallel=4] [--model=claude-opus-5-6]
 //
 // Every Claude call is an isolated `claude -p` of the signed-in account, see claude-cli.ts.
@@ -90,7 +90,29 @@ const HOLDOUT2: Fault[] = [
   { service: "labels", truth: "no_fault", during: {}, logs: [] },
   { service: "locale", truth: "no_fault", during: { request_rate: 150, cpu_utilization: 44, cache_hit_ratio: 91 }, logs: [] },
 ];
-const SETS: Record<string, Fault[]> = { dev: DEV, holdout: HOLDOUT, holdout2: HOLDOUT2 };
+// Written on 2026-12-31 before the size rule was added to diagnosisPrompt.ts, and committed before that change.
+// In the first six, the other signal moved enough to fill the resource. In the next eight the
+// resource is the origin, and the other signal moved far too little to fill it.
+// Do not tune prompts or the adapter on these; add new cases instead.
+const HOLDOUT3: Fault[] = [
+  { service: "vouchers", truth: "cache_failure", during: { error_ratio: 8, latency_p99: 2.9, cache_hit_ratio: 48, db_pool_utilization: 97, db_query_latency_p99: 0.06 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 52 }] },
+  { service: "alerts", truth: "cache_failure", during: { error_ratio: 4, latency_p99: 1.5, cache_hit_ratio: 70, db_pool_utilization: 90, db_query_latency_p99: 0.035 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 33 }] },
+  { service: "bookings", truth: "dependency_slow", during: { error_ratio: 7, latency_p99: 3.2, dependency_latency_p99: 0.6, db_pool_utilization: 95 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 48 }] },
+  { service: "statements", truth: "database_slow", during: { error_ratio: 11, latency_p99: 4.1, db_query_latency_p99: 0.8, db_pool_utilization: 100 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 66 }] },
+  { service: "streams", truth: "traffic_surge", during: { request_rate: 430, error_ratio: 10, latency_p99: 3.4, cpu_utilization: 82, db_pool_utilization: 98 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 68 }] },
+  { service: "avatars", truth: "traffic_surge", during: { request_rate: 390, error_ratio: 5, latency_p99: 3, cpu_utilization: 98 }, logs: [{ text: "WARN worker heartbeat delayed 2900ms", count: 42 }] },
+  { service: "refunds", truth: "db_pool_exhaustion", during: { error_ratio: 15, latency_p99: 4.9, db_pool_utilization: 100, dependency_latency_p99: 0.16 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 64 }] },
+  { service: "invites", truth: "db_pool_exhaustion", during: { request_rate: 160, error_ratio: 18, latency_p99: 5.1, db_pool_utilization: 100 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 78 }] },
+  { service: "seats", truth: "db_pool_exhaustion", during: { error_ratio: 16, latency_p99: 5, db_pool_utilization: 100, cache_hit_ratio: 89 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 70 }] },
+  { service: "audit", truth: "db_pool_exhaustion", during: { error_ratio: 13, latency_p99: 4.7, db_pool_utilization: 100, db_query_latency_p99: 0.029 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 61 }] },
+  { service: "polls", truth: "db_pool_exhaustion", during: { error_ratio: 20, latency_p99: 5.2, db_pool_utilization: 100, cpu_utilization: 46, memory_utilization: 60 }, logs: [{ text: "ERROR timeout acquiring connection from pool after 5000ms", count: 84 }] },
+  { service: "thumbnails", truth: "cpu_saturation", during: { request_rate: 152, error_ratio: 4, latency_p99: 3.3, cpu_utilization: 98 }, logs: [{ text: "WARN worker heartbeat delayed 3000ms", count: 37 }] },
+  { service: "translate", truth: "cpu_saturation", during: { error_ratio: 5, latency_p99: 3.8, cpu_utilization: 97, dependency_latency_p99: 0.16 }, logs: [{ text: "WARN worker heartbeat delayed 3300ms", count: 41 }] },
+  { service: "exports", truth: "memory_exhaustion", during: { request_rate: 150, error_ratio: 6, latency_p99: 1.8, memory_utilization: 97, container_restarts: 4 }, logs: [{ text: "INFO process started", count: 4 }] },
+  { service: "banners", truth: "no_fault", during: {}, logs: [] },
+  { service: "faq", truth: "no_fault", during: { request_rate: 146, db_query_latency_p99: 0.023, cache_hit_ratio: 92 }, logs: [] },
+];
+const SETS: Record<string, Fault[]> = { dev: DEV, holdout: HOLDOUT, holdout2: HOLDOUT2, holdout3: HOLDOUT3 };
 const SET = arg("set", "dev")!;
 const FAULTS = SETS[SET] ?? [];
 // Present for every service so that neither is a hint.
@@ -269,7 +291,7 @@ async function main() {
   if (!Number.isInteger(parallel) || parallel < 1 || parallel > 8) throw new Error("--parallel must be 1 to 8");
   if (!USE_CLAUDE && MODEL !== ANALYSIS_MODEL) throw new Error(`--model must be a claude- model or ${ANALYSIS_MODEL}`);
   if (arms.some(a => !["agentic", "full", "alert"].includes(a))) throw new Error("Unknown arm");
-  if (!Object.hasOwn(SETS, SET)) throw new Error("--set must be dev, holdout or holdout2");
+  if (!Object.hasOwn(SETS, SET)) throw new Error(`--set must be one of ${Object.keys(SETS).join(", ")}`);
   if (!evidenceOnly && !USE_CLAUDE && !process.env.DEEPSEEK_API_KEY) throw new Error("DEEPSEEK_API_KEY is not set in .env.local");
   const output = `evals/runs/${id}`;
   if (!evidenceOnly && existsSync(output)) throw new Error(`${output} already exists; choose a new --id`);
